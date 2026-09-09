@@ -4,20 +4,56 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Drain Out — Urban Flood Intelligence & Emergency Navigation</title>
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/app.css?v=3.0">
+  <link href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400&family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/app.css?v=19.0">
+
 </head>
+
 <body>
+
+  <!-- OFFICIAL GOVERNMENT MASTHEAD BANNER -->
+  <div class="gov-masthead">
+    <div class="gov-masthead-inner">
+      <div class="gov-masthead-left">
+        <span class="gov-emblem-badge">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          </svg>
+        </span>
+        <span class="gov-agency-title">NATIONAL DISASTER MANAGEMENT &bull; HYDROMETEOROLOGICAL INTELLIGENCE</span>
+        <span class="gov-divider">•</span>
+        <span class="gov-security-tag">OFFICIAL CIVIL PROTECTION NETWORK</span>
+      </div>
+      <div class="gov-masthead-right">
+        <span class="gov-live-sync">
+          <span class="gov-pulse-dot"></span> SECURE GOV GRID
+        </span>
+        <span class="gov-divider">•</span>
+        <span id="gov-utc-clock" class="gov-clock">UTC 00:00:00 // LIVE</span>
+      </div>
+    </div>
+  </div>
 
   <!-- 1. TOP NAVIGATION HEADER -->
   <header class="top-navbar">
     <div class="brand-section">
-      <span class="brand-logo">🌐</span>
-      <span class="brand-title">Drain Out</span>
-
-      <span class="brand-subtitle">Flood Intelligence & Emergency Navigation</span>
+      <div class="brand-crest">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/>
+          <line x1="2" y1="12" x2="22" y2="12"/>
+          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+        </svg>
+      </div>
+      <div class="brand-titles-wrap">
+        <div class="brand-title-row">
+          <span class="brand-title">DRAIN OUT</span>
+          <span class="brand-gov-tag">GOV-CIVIL</span>
+        </div>
+        <span class="brand-sub">URBAN FLOOD EARLY WARNING & EMERGENCY NAVIGATION</span>
+      </div>
       <div class="status-badge" id="system-status-badge">
         <span class="dot"></span>
         <span id="system-status-text">Normal Operations</span>
@@ -37,10 +73,6 @@
       <div class="kpi-pill">
         <span class="kpi-lbl">Balance:</span>
         <span class="kpi-val" id="top-mb-val">0.00 m³ (OK)</span>
-      </div>
-      <div class="kpi-pill">
-        <span class="kpi-lbl">Route:</span>
-        <span class="kpi-val highlight" id="top-route-val">A → M → D (70s)</span>
       </div>
     </div>
 
@@ -65,23 +97,25 @@
   <!-- 2. SUB-TOOLBAR: FAULT DECK & LAYER TOGGLES -->
   <div class="sub-toolbar">
     <div class="fault-deck">
-      <span class="toolbar-lbl">⚡ Simulate Scenario:</span>
-      <button class="chip-btn" id="fault-spike" title="Simulate a sudden +90 cm water level surge on Sensor S001">⚡ Water Surge (+90 cm)</button>
-      <button class="chip-btn" id="fault-offline" title="Simulate signal loss on Sensor S001">🔌 Disconnect Sensor</button>
-      <button class="chip-btn" id="fault-blockage" title="Simulate debris clogging 70% of East Culvert E001">🚧 Clog Drain (70%)</button>
-      <button class="chip-btn reset-btn" id="fault-reset" title="Restore nominal conditions">🔄 Normal State</button>
+      <span class="toolbar-lbl">Simulate:</span>
+      <button class="chip-btn" id="fault-spike" title="Simulate a sudden +90 cm water level surge on Sensor S001">⚡ Water Surge</button>
+      <button class="chip-btn" id="fault-offline" title="Simulate signal loss on Sensor S001">🔌 Disconnect</button>
+      <button class="chip-btn" id="fault-blockage" title="Simulate debris clogging 70% of East Culvert E001">🚧 Clog Drain</button>
+      <button class="chip-btn reset-btn" id="fault-reset" title="Restore nominal conditions">🔄 Normal</button>
     </div>
 
     <div class="layer-deck">
-      <span class="toolbar-lbl">Map View:</span>
-      <button class="layer-chip active" id="toggle-depth" title="Toggle Flood Inundation Heatmap">🌊 Water Depth</button>
-      <button class="layer-chip active" id="toggle-d8" title="Toggle Downhill Water Flow Vectors">↗️ Flow Direction</button>
-      <button class="layer-chip active" id="toggle-drainage" title="Toggle Storm Drain Inlets">🚰 Storm Drains</button>
-      <button class="layer-chip active" id="toggle-sensors" title="Toggle Monitoring Stations">📡 Sensor Nodes</button>
-      <button class="layer-chip active" id="toggle-roads" title="Toggle Street Network">🛣️ Street Grid</button>
-      <button class="layer-chip active" id="toggle-ambulance" title="Toggle Ambulance Route Dispatch">🚑 Ambulance</button>
+      <span class="toolbar-lbl">Layers:</span>
+      <button class="layer-chip active" id="toggle-depth" title="Toggle Flood Inundation Heatmap">🌊 Depth</button>
+      <button class="layer-chip active" id="toggle-d8" title="Toggle Downhill Water Flow Vectors">↗️ Vectors</button>
+      <button class="layer-chip active" id="toggle-drainage" title="Toggle Storm Drain Inlets">🚰 Drains</button>
+      <button class="layer-chip active" id="toggle-sensors" title="Toggle Monitoring Stations">📡 Sensors</button>
+      <button class="layer-chip active" id="toggle-roads" title="Toggle Street Network">🛣️ Streets</button>
+      <button class="layer-chip active" id="toggle-radar" title="Toggle Doppler Weather Radar Nowcast Layer">🌧️ Radar</button>
+      <button class="layer-chip active" id="toggle-ambulance" title="Toggle Ambulance Route Dispatch">🚑 Dispatch</button>
     </div>
   </div>
+
 
   <!-- 3. MAIN WORKSPACE: 2-COLUMN GRID -->
   <main class="main-workspace">
@@ -147,7 +181,48 @@
           </div>
         </div>
       </div>
+
+      <!-- UNDERGROUND DRAINAGE NETWORK: VIRTUAL STORAGE TANKS -->
+      <div class="drainage-network-panel">
+        <div class="panel-header">
+          <div class="panel-title-wrap">
+            <span class="panel-icon">🚰</span>
+            <span class="panel-title">Underground Storm Drainage Network — Virtual Storage Tanks</span>
+          </div>
+          <div class="network-status-pill" id="drainage-net-status-pill">
+            <span class="net-dot green"></span>
+            <span id="drainage-net-status-text">NETWORK: NORMAL</span>
+          </div>
+        </div>
+
+        <!-- Network Flow Graph Strip -->
+        <div class="network-graph-strip">
+          <div class="graph-label">Connected Stream:</div>
+          <div class="graph-nodes-flow">
+            <span class="flow-pill surface">🌧️ Surface Inlets</span>
+            <span class="pipe-arrow">➔</span>
+            <span class="tank-node-badge" id="flow-node-D01"><span class="node-code">D01</span> <span class="node-stat-tag">NORMAL</span></span>
+            <span class="pipe-arrow">➔</span>
+            <span class="tank-node-badge" id="flow-node-D02"><span class="node-code">D02</span> <span class="node-stat-tag">NORMAL</span></span>
+            <span class="pipe-arrow">➔</span>
+            <span class="tank-node-badge" id="flow-node-D03"><span class="node-code">D03</span> <span class="node-stat-tag">NORMAL</span></span>
+            <span class="pipe-arrow">➔</span>
+            <span class="tank-node-badge" id="flow-node-D04"><span class="node-code">D04</span> <span class="node-stat-tag">NORMAL</span></span>
+            <span class="pipe-arrow">➔</span>
+            <span class="tank-node-badge" id="flow-node-D05"><span class="node-code">D05</span> <span class="node-stat-tag">NORMAL</span></span>
+            <span class="pipe-arrow">➔</span>
+            <span class="flow-pill outfall">🌊 Canal Outfall</span>
+          </div>
+        </div>
+
+        <!-- Virtual Tanks Container -->
+        <div class="tanks-grid" id="tanks-grid-container">
+          <!-- Dynamic Tank Cards rendered by app.js -->
+        </div>
+      </div>
+
     </section>
+
 
     <!-- RIGHT: OBSERVABILITY & DECISION INTELLIGENCE SIDEBAR -->
     <aside class="sidebar-panel">
@@ -179,14 +254,63 @@
         <!-- Physics-Guided ML Surrogate Status Strip -->
         <div class="pgml-status-strip" title="AURA-FLOOD XGBoost Machine Learning Nowcasting Engine">
           <div class="pgml-tag"><span class="pulse-dot-cyan"></span> <strong>AURA-FLOOD XGBoost:</strong> <span id="pgml-latency-val">0.15 ms</span></div>
-          <div class="pgml-meta">AI Peak: <span id="pgml-peak-val" style="color: #ffffff; font-weight: 700;">0.0 cm</span> &bull; R²: <strong>0.98</strong> &bull; Validated: <strong style="color: #10b981;">GO</strong></div>
+          <div class="pgml-meta">AI Peak: <span id="pgml-peak-val" style="color: #0f172a; font-weight: 700;">0.0 cm</span> &bull; R²: <strong>0.98</strong> &bull; Validated: <strong style="color: #059669;">GO</strong></div>
         </div>
 
         <div class="card-subtext" id="degraded-reasons-text">Continuous live city monitoring combining physical drainage simulation with AI nowcasting.</div>
       </div>
 
+      <!-- Card 1.5: Doppler Weather Radar Rainfall Nowcast -->
+      <div class="side-card">
+        <div class="card-header">
+          <div class="card-title">🌧️ Radar Rainfall Nowcasting</div>
+          <span id="radar-status-badge" class="card-badge success">DWR ONLINE</span>
+        </div>
+
+        <div class="radar-telemetry-box">
+          <div class="radar-station-row">
+            <span class="station-tag"><span class="pulse-dot-cyan"></span> <strong>Station:</strong> <span id="radar-station-name">DWR-MET-01</span></span>
+            <span class="station-meta" id="radar-band-text">C-Band (5.6 GHz)</span>
+          </div>
+
+          <div class="radar-stats-grid">
+            <div class="radar-stat-item">
+              <div class="radar-stat-lbl">Storm Speed</div>
+              <div class="radar-stat-val" id="radar-speed-val">24.7 km/h</div>
+            </div>
+            <div class="radar-stat-item">
+              <div class="radar-stat-lbl">Heading</div>
+              <div class="radar-stat-val" id="radar-heading-val">76° (ENE)</div>
+            </div>
+            <div class="radar-stat-item">
+              <div class="radar-stat-lbl">Peak Rain Rate</div>
+              <div class="radar-stat-val highlight" id="radar-peak-rate">0.0 mm/h</div>
+            </div>
+            <div class="radar-stat-item">
+              <div class="radar-stat-lbl">Convective Growth</div>
+              <div class="radar-stat-val" id="radar-growth-val">+2.5 dBZ/h</div>
+            </div>
+          </div>
+
+          <!-- Horizon Confidence Strip -->
+          <div class="radar-horizon-strip">
+            <div class="horizon-header">
+              <span>0–3h Nowcast Confidence:</span>
+              <strong id="radar-conf-tag" style="color: #10b981;">HIGH (85%)</strong>
+            </div>
+            <div class="horizon-pills">
+              <span class="h-pill high" title="+30m Lead Time">+30m: 91%</span>
+              <span class="h-pill high" title="+60m Lead Time">+60m: 84%</span>
+              <span class="h-pill med" title="+120m Lead Time">+120m: 61%</span>
+              <span class="h-pill low" title="+180m Lead Time">+180m: 35%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Card 2: Risk-Aware Safe Routing Guidance -->
       <div class="side-card">
+
         <div class="card-header">
           <div class="card-title">🚑 Emergency Safe Navigation</div>
           <button id="btn-recompute-route" class="btn-recompute">🔄 Recalculate Route</button>
@@ -234,7 +358,7 @@
           <div class="avoid-group">
             <div class="avoid-group-header unsafe-hdr">
               <span>⛔ Closed Roads (Inundated ≥ 25 cm)</span>
-              <span id="unsafe-count-tag" style="font-size: 8.5px; color: #fca5a5;">All roads open</span>
+              <span id="unsafe-count-tag" style="font-size: 8.5px; color: #dc2626;">All roads open</span>
             </div>
             <div class="avoid-pills-container" id="unsafe-pills-wrap">
               <span class="avoid-pill clear">✅ All roads are currently passable</span>
@@ -244,13 +368,46 @@
           <div class="avoid-group">
             <div class="avoid-group-header high-hdr">
               <span>⚠️ Caution: Deep Water (15–25 cm)</span>
-              <span id="high-count-tag" style="font-size: 8.5px; color: #fdba74;">No warnings</span>
+              <span id="high-count-tag" style="font-size: 8.5px; color: #ea580c;">No warnings</span>
             </div>
             <div class="avoid-pills-container" id="high-pills-wrap">
               <span class="avoid-pill clear">✅ No flood detours required</span>
             </div>
           </div>
         </div>
+      </div>
+
+      <!-- Card 2.5: Virtual Underground Drainage Network Summary -->
+      <div class="side-card" id="side-card-drainage">
+        <div class="card-header">
+          <div class="card-title">🚰 Underground Drainage Tanks</div>
+          <span id="side-net-status-badge" class="card-badge success">NORMAL</span>
+        </div>
+        
+        <div class="side-tanks-summary-bar">
+          <div class="summary-metric">
+            <span class="sm-lbl">Total Stored</span>
+            <span class="sm-val" id="side-net-stored">0 L</span>
+          </div>
+          <div class="summary-metric">
+            <span class="sm-lbl">Net Fill</span>
+            <span class="sm-val" id="side-net-fill">0%</span>
+          </div>
+          <div class="summary-metric">
+            <span class="sm-lbl">Surcharging</span>
+            <span class="sm-val alert" id="side-net-spill">0 Nodes</span>
+          </div>
+        </div>
+
+        <!-- Mini Tanks Fill Bars -->
+        <div class="side-tanks-list" id="side-tanks-list">
+          <!-- Dynamic mini tanks rows rendered by app.js -->
+        </div>
+
+        <!-- Jump Button -->
+        <button id="btn-jump-tanks" class="btn-jump-tanks" type="button" title="View Full 5-Tank Vertical Column Gauges & Pipe Topology">
+          📊 Inspect Full Tank Gauges & Stream ➔
+        </button>
       </div>
 
       <!-- Card 3: Hydrological Mass Balance Invariant -->
@@ -307,6 +464,6 @@
     </aside>
   </main>
 
-  <script src="/static/app.js?v=3.0"></script>
+  <script src="/static/app.js?v=18.0"></script>
 </body>
 </html>

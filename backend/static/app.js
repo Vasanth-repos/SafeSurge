@@ -28,13 +28,13 @@ const layers = {
 
 // Node Coordinates Map (500x500 SVG Space)
 const NODE_COORDS = {
-  "A": { x: 34, y: 34, name: "Origin A", color: "#f4f4f5" },
-  "B": { x: 466, y: 34, name: "Hub B", color: "#a1a1aa" },
-  "C": { x: 34, y: 466, name: "South C", color: "#a1a1aa" },
-  "D": { x: 466, y: 466, name: "Hospital D", color: "#10b981" },
-  "M": { x: 274, y: 226, name: "Midtown M", color: "#d4d4d8" },
+  "A": { x: 34, y: 34, name: "Origin A", color: "#0284c7" },
+  "B": { x: 466, y: 34, name: "Hub B", color: "#475569" },
+  "C": { x: 34, y: 466, name: "South C", color: "#475569" },
+  "D": { x: 466, y: 466, name: "Hospital D", color: "#059669" },
+  "M": { x: 274, y: 226, name: "Midtown M", color: "#0f172a" },
   "E": { x: 466, y: 274, name: "Lowland E", color: "#ea580c" },
-  "W": { x: 34, y: 274, name: "West W", color: "#a1a1aa" }
+  "W": { x: 34, y: 274, name: "West W", color: "#475569" }
 };
 
 // Graph Edge Map for Dijkstra & Visuals
@@ -737,6 +737,8 @@ function renderDrainageTanks(tanks, summary) {
     const isDegraded = t.drainage_degradation_factor < 0.99;
     const sens = t.sensor_comparison;
     const hasLiveSensor = sens && sens.sensor_reading_cm !== null && sens.sensor_reading_cm !== undefined;
+    const sensAgreement = hasLiveSensor && sens.agreement ? String(sens.agreement).toLowerCase() : '';
+    const sensClass = sensAgreement === 'good' ? 'good' : (sensAgreement === 'poor' ? 'poor' : (sensAgreement === 'fair' ? 'fair' : ''));
 
     return `
       <div class="tank-card ${statusLower}">
@@ -763,7 +765,7 @@ function renderDrainageTanks(tanks, summary) {
             <div class="metric-row"><span class="m-lbl">Inflow</span><span class="m-val">${Number(t.inflow_lps || 0).toFixed(1)} L/s</span></div>
             <div class="metric-row"><span class="m-lbl">Outflow</span><span class="m-val">${Number(t.outflow_lps || 0).toFixed(1)} L/s</span></div>
             <div class="metric-row"><span class="m-lbl">Stage</span><span class="m-val">${Number(t.simulated_water_level_cm || 0).toFixed(0)} cm</span></div>
-            <div class="metric-row sensor"><span class="m-lbl">Sensor</span><span class="m-val sensor">${hasLiveSensor ? `${sens.sensor_reading_cm}cm (${sens.agreement})` : '—'}</span></div>
+            <div class="metric-row sensor"><span class="m-lbl">Sensor</span><span class="m-val sensor ${sensClass}">${hasLiveSensor ? `${sens.sensor_reading_cm}cm (${sens.agreement})` : '—'}</span></div>
           </div>
         </div>
       </div>
@@ -1007,43 +1009,43 @@ function renderSvgMap(data) {
       rect.setAttribute("height", 46);
       rect.setAttribute("rx", 3);
 
-      // High-contrast, clearly defined cell background and boundary
-      let fillColor = "#111827"; // Dark slate navy
+      // High-contrast, clearly defined cell background and boundary (Light Theme)
+      let fillColor = "#f8fafc"; // Light crisp slate
       let opacity = "0.95";
-      let strokeColor = "#374151"; // Crisp visible border
+      let strokeColor = "#cbd5e1"; // Crisp visible light border
       let strokeWidth = "1.2";
 
       if (layers.depth) {
         if (cell.risk === "UNSAFE" || cell.depth_cm >= 25) {
           fillColor = "#dc2626";
           opacity = "0.95";
-          strokeColor = "#f87171";
+          strokeColor = "#b91c1c";
           strokeWidth = "1.6";
         } else if (cell.risk === "HIGH" || cell.depth_cm >= 15) {
           fillColor = "#ea580c";
           opacity = "0.92";
-          strokeColor = "#fb923c";
+          strokeColor = "#c2410c";
           strokeWidth = "1.5";
         } else if (cell.risk === "WATCH" || cell.depth_cm >= 5) {
           fillColor = "#d97706";
           opacity = "0.88";
-          strokeColor = "#fcd34d";
+          strokeColor = "#b45309";
           strokeWidth = "1.3";
         } else if (cell.depth_cm > 0.5) {
           fillColor = "#0284c7";
           opacity = "0.85";
-          strokeColor = "#38bdf8";
+          strokeColor = "#0369a1";
           strokeWidth = "1.2";
         } else if (cell.depth_cm > 0.02) {
-          fillColor = "#0d9488";
+          fillColor = "#38bdf8";
           opacity = "0.75";
-          strokeColor = "#2dd4bf";
+          strokeColor = "#0284c7";
           strokeWidth = "1.2";
         } else {
-          // Normal/Safe terrain with subtle emerald safe tone (matching legend: Safe <5 cm)
-          fillColor = "#0f1f1d";
-          strokeColor = "#1e3a34";
-          strokeWidth = "1.1";
+          // Normal/Safe dry terrain with clean off-white tone
+          fillColor = "#f8fafc";
+          strokeColor = "#e2e8f0";
+          strokeWidth = "1.0";
         }
       }
 
@@ -1055,24 +1057,38 @@ function renderSvgMap(data) {
       // Cell ID Label (top-left of each cell, crisp and legible)
       const cellLabel = document.createElementNS("http://www.w3.org/2000/svg", "text");
       cellLabel.setAttribute("x", c * 48 + 14);
-      cellLabel.setAttribute("y", r * 48 + 20);
-      cellLabel.setAttribute("fill", cell.depth_cm >= 5.0 ? "#ffffff" : "#64748b");
+      cellLabel.setAttribute("y", r * 48 + 19);
+      cellLabel.setAttribute("fill", cell.depth_cm >= 5.0 ? "#ffffff" : "#475569");
       cellLabel.setAttribute("font-size", "7.5");
       cellLabel.setAttribute("font-weight", "600");
-      cellLabel.setAttribute("font-family", "monospace");
+      cellLabel.setAttribute("font-family", "'Public Sans', 'Inter', -apple-system, sans-serif");
+      cellLabel.setAttribute("letter-spacing", "0.03em");
       cellLabel.setAttribute("pointer-events", "none");
       cellLabel.textContent = cell.cell_id;
 
-      // If active water depth, show depth badge in bottom-right
+      // If active water depth, show high-contrast depth badge in bottom-right
+      let depthBg = null;
       let depthText = null;
       if (cell.depth_cm >= 1.0) {
+        depthBg = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        depthBg.setAttribute("x", c * 48 + 16);
+        depthBg.setAttribute("y", r * 48 + 33);
+        depthBg.setAttribute("width", 29);
+        depthBg.setAttribute("height", 11.5);
+        depthBg.setAttribute("rx", 2.5);
+        depthBg.setAttribute("fill", "rgba(7, 10, 18, 0.88)");
+        depthBg.setAttribute("stroke", cell.depth_cm >= 15.0 ? "rgba(239, 68, 68, 0.6)" : (cell.depth_cm >= 5.0 ? "rgba(245, 158, 11, 0.6)" : "rgba(56, 189, 248, 0.4)"));
+        depthBg.setAttribute("stroke-width", "0.7");
+        depthBg.setAttribute("pointer-events", "none");
+
         depthText = document.createElementNS("http://www.w3.org/2000/svg", "text");
-        depthText.setAttribute("x", c * 48 + 33);
-        depthText.setAttribute("y", r * 48 + 42);
+        depthText.setAttribute("x", c * 48 + 30.5);
+        depthText.setAttribute("y", r * 48 + 41.5);
         depthText.setAttribute("fill", "#ffffff");
         depthText.setAttribute("font-size", "7.5");
         depthText.setAttribute("font-weight", "700");
-        depthText.setAttribute("font-family", "monospace");
+        depthText.setAttribute("font-family", "'JetBrains Mono', monospace");
+        depthText.setAttribute("letter-spacing", "-0.02em");
         depthText.setAttribute("text-anchor", "middle");
         depthText.setAttribute("pointer-events", "none");
         depthText.textContent = `${cell.depth_cm.toFixed(1)}cm`;
@@ -1082,16 +1098,16 @@ function renderSvgMap(data) {
         tooltip.classList.remove("hidden");
         const riskColor = cell.risk === "UNSAFE" ? "#ef4444" : (cell.risk === "HIGH" ? "#f97316" : (cell.risk === "WATCH" ? "#f59e0b" : "#10b981"));
         tooltip.innerHTML = `
-          <div style="font-size: 11px; font-weight: 700; color: #ffffff; border-bottom: 1px solid #2d2f3c; padding-bottom: 3px; margin-bottom: 5px;">
+          <div style="font-size: 11px; font-weight: 700; color: #0f172a; border-bottom: 1px solid #e2e8f0; padding-bottom: 3px; margin-bottom: 5px;">
             📍 Grid ${cell.cell_id} (R${cell.row}, C${cell.col})
           </div>
-          <div style="display: grid; grid-template-columns: auto auto; gap: 3px 10px; font-size: 10.5px;">
-            <span style="color: #9ca3af;">Elevation:</span> <span>${(cell.elevation_m || 20.0 - (cell.row+cell.col)*0.5).toFixed(1)} m</span>
-            <span style="color: #9ca3af;">Water Depth:</span> <strong style="color: ${cell.depth_cm > 0 ? '#fbbf24' : '#f4f4f7'};">${cell.depth_cm.toFixed(1)} cm</strong>
-            <span style="color: #9ca3af;">Model Depth:</span> <span>${cell.model_depth_cm.toFixed(1)} cm</span>
-            <span style="color: #9ca3af;">Correction:</span> <span>${cell.correction_cm >= 0 ? '+' : ''}${cell.correction_cm.toFixed(1)} cm</span>
-            <span style="color: #9ca3af;">Risk State:</span> <strong style="color: ${riskColor};">${cell.risk}</strong>
-            <span style="color: #9ca3af;">Accuracy:</span> <span>${(cell.confidence * 100).toFixed(0)}%</span>
+          <div style="display: grid; grid-template-columns: auto auto; gap: 3px 10px; font-size: 10.5px; color: #334155;">
+            <span style="color: #64748b;">Elevation:</span> <span>${(cell.elevation_m || 20.0 - (cell.row+cell.col)*0.5).toFixed(1)} m</span>
+            <span style="color: #64748b;">Water Depth:</span> <strong style="color: ${cell.depth_cm > 0 ? '#b45309' : '#0f172a'};">${cell.depth_cm.toFixed(1)} cm</strong>
+            <span style="color: #64748b;">Model Depth:</span> <span>${cell.model_depth_cm.toFixed(1)} cm</span>
+            <span style="color: #64748b;">Correction:</span> <span>${cell.correction_cm >= 0 ? '+' : ''}${cell.correction_cm.toFixed(1)} cm</span>
+            <span style="color: #64748b;">Risk State:</span> <strong style="color: ${riskColor};">${cell.risk}</strong>
+            <span style="color: #64748b;">Accuracy:</span> <span>${(cell.confidence * 100).toFixed(0)}%</span>
           </div>
         `;
       });
@@ -1115,6 +1131,7 @@ function renderSvgMap(data) {
 
       cellG.appendChild(rect);
       cellG.appendChild(cellLabel);
+      if (depthBg) cellG.appendChild(depthBg);
       if (depthText) cellG.appendChild(depthText);
 
       // Hydrodynamic Flow Vectors Layer (only on inundated cells to keep map clean)
@@ -1223,9 +1240,9 @@ function renderSvgMap(data) {
       tText.setAttribute("x", tn.x);
       tText.setAttribute("y", tn.y + 2.5);
       tText.setAttribute("fill", "#ffffff");
-      tText.setAttribute("font-size", "6.5");
-      tText.setAttribute("font-weight", "bold");
-      tText.setAttribute("font-family", "monospace");
+      tText.setAttribute("font-size", "7");
+      tText.setAttribute("font-weight", "800");
+      tText.setAttribute("font-family", "'Public Sans', 'Inter', sans-serif");
       tText.setAttribute("text-anchor", "middle");
       tText.setAttribute("pointer-events", "none");
       tText.textContent = tn.id;
@@ -1295,7 +1312,7 @@ function renderSvgMap(data) {
       asphalt.setAttribute("y1", sm.y1);
       asphalt.setAttribute("x2", sm.x2);
       asphalt.setAttribute("y2", sm.y2);
-      asphalt.setAttribute("stroke", "#090d16");
+      asphalt.setAttribute("stroke", "#475569");
       asphalt.setAttribute("stroke-width", "9");
       asphalt.setAttribute("stroke-linecap", "round");
       svgMap.appendChild(asphalt);
@@ -1320,7 +1337,7 @@ function renderSvgMap(data) {
         divider.setAttribute("y1", sm.y1);
         divider.setAttribute("x2", sm.x2);
         divider.setAttribute("y2", sm.y2);
-        divider.setAttribute("stroke", "rgba(255,255,255,0.7)");
+        divider.setAttribute("stroke", "rgba(255,255,255,0.85)");
         divider.setAttribute("stroke-width", "0.8");
         divider.setAttribute("stroke-dasharray", "3,3");
         svgMap.appendChild(divider);
@@ -1337,7 +1354,7 @@ function renderSvgMap(data) {
       pillRect.setAttribute("width", badgeWidth);
       pillRect.setAttribute("height", badgeHeight);
       pillRect.setAttribute("rx", 6);
-      pillRect.setAttribute("fill", "#0b1120");
+      pillRect.setAttribute("fill", "#ffffff");
       pillRect.setAttribute("stroke", strokeColor);
       pillRect.setAttribute("stroke-width", "1.0");
       badgeG.appendChild(pillRect);
@@ -1345,10 +1362,11 @@ function renderSvgMap(data) {
       const pillText = document.createElementNS("http://www.w3.org/2000/svg", "text");
       pillText.setAttribute("x", sm.labelX);
       pillText.setAttribute("y", sm.labelY + 3);
-      pillText.setAttribute("fill", "#f8fafc");
-      pillText.setAttribute("font-size", "7.5");
-      pillText.setAttribute("font-weight", "600");
-      pillText.setAttribute("font-family", "Inter, sans-serif");
+      pillText.setAttribute("fill", "#0f172a");
+      pillText.setAttribute("font-size", "8");
+      pillText.setAttribute("font-weight", "700");
+      pillText.setAttribute("font-family", "'Public Sans', 'Inter', sans-serif");
+      pillText.setAttribute("letter-spacing", "0.03em");
       pillText.setAttribute("text-anchor", "middle");
       pillText.textContent = `${road.road_id}: ${sm.name.split(' ')[0]}`;
       badgeG.appendChild(pillText);
@@ -1456,8 +1474,9 @@ function renderSvgMap(data) {
       pinText.setAttribute("x", coord.x);
       pinText.setAttribute("y", coord.y + 2.5);
       pinText.setAttribute("fill", "#0b0c10");
-      pinText.setAttribute("font-size", "6.5");
-      pinText.setAttribute("font-weight", "bold");
+      pinText.setAttribute("font-size", "7");
+      pinText.setAttribute("font-weight", "800");
+      pinText.setAttribute("font-family", "'Public Sans', 'Inter', sans-serif");
       pinText.setAttribute("text-anchor", "middle");
       pinText.textContent = s.status === "OFFLINE" ? "X" : (s.status === "STALE" ? "!" : s.sensor_id.slice(-2));
       sg.appendChild(pinText);
@@ -1483,18 +1502,18 @@ function renderSvgMap(data) {
     circle.setAttribute("cx", n.x);
     circle.setAttribute("cy", n.y);
     circle.setAttribute("r", isInActiveRoute ? 12 : 10);
-    circle.setAttribute("fill", "#16171e");
-    circle.setAttribute("stroke", isInActiveRoute ? "#fbbf24" : n.color);
-    circle.setAttribute("stroke-width", isInActiveRoute ? "2.2" : "1.5");
+    circle.setAttribute("fill", "#ffffff");
+    circle.setAttribute("stroke", isInActiveRoute ? "#f59e0b" : n.color);
+    circle.setAttribute("stroke-width", isInActiveRoute ? "2.4" : "1.8");
     svgMap.appendChild(circle);
 
     const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
     label.setAttribute("x", n.x);
     label.setAttribute("y", n.y + 3.5);
-    label.setAttribute("fill", "#ffffff");
+    label.setAttribute("fill", "#0f172a");
     label.setAttribute("font-size", "10");
-    label.setAttribute("font-weight", "bold");
-    label.setAttribute("font-family", "Inter, sans-serif");
+    label.setAttribute("font-weight", "800");
+    label.setAttribute("font-family", "'Public Sans', 'Inter', sans-serif");
     label.setAttribute("text-anchor", "middle");
     label.textContent = n.id;
     svgMap.appendChild(label);
@@ -1503,10 +1522,11 @@ function renderSvgMap(data) {
     let capY = n.y < 240 ? n.y - 15 : n.y + 21;
     caption.setAttribute("x", n.x);
     caption.setAttribute("y", capY);
-    caption.setAttribute("fill", isInActiveRoute ? "#fbbf24" : n.color);
-    caption.setAttribute("font-size", "8.5");
-    caption.setAttribute("font-weight", "600");
-    caption.setAttribute("font-family", "Inter, sans-serif");
+    caption.setAttribute("fill", isInActiveRoute ? "#b45309" : "#334155");
+    caption.setAttribute("font-size", "9");
+    caption.setAttribute("font-weight", "700");
+    caption.setAttribute("font-family", "'Public Sans', 'Inter', sans-serif");
+    caption.setAttribute("letter-spacing", "0.02em");
     caption.setAttribute("text-anchor", "middle");
     caption.textContent = n.name;
     svgMap.appendChild(caption);
@@ -1601,25 +1621,26 @@ function renderSvgMap(data) {
     trackHead.setAttribute("stroke-width", "2.0");
     radarG.appendChild(trackHead);
 
-    // 3. Prominent Radar Direction HUD Badge
+    // 3. Prominent Radar Direction HUD Badge (Light Theme)
     const badgeBg = document.createElementNS("http://www.w3.org/2000/svg", "rect");
     badgeBg.setAttribute("x", 14);
     badgeBg.setAttribute("y", 14);
     badgeBg.setAttribute("width", 255);
     badgeBg.setAttribute("height", 24);
     badgeBg.setAttribute("rx", 6);
-    badgeBg.setAttribute("fill", "rgba(6, 11, 25, 0.94)");
-    badgeBg.setAttribute("stroke", "#00f0ff");
+    badgeBg.setAttribute("fill", "rgba(255, 255, 255, 0.96)");
+    badgeBg.setAttribute("stroke", "#0284c7");
     badgeBg.setAttribute("stroke-width", "1.4");
     radarG.appendChild(badgeBg);
 
     const badgeText = document.createElementNS("http://www.w3.org/2000/svg", "text");
     badgeText.setAttribute("x", 24);
     badgeText.setAttribute("y", 30);
-    badgeText.setAttribute("fill", "#00f0ff");
-    badgeText.setAttribute("font-size", "10");
-    badgeText.setAttribute("font-family", "monospace");
-    badgeText.setAttribute("font-weight", "bold");
+    badgeText.setAttribute("fill", "#0369a1");
+    badgeText.setAttribute("font-size", "9.5");
+    badgeText.setAttribute("font-family", "'Public Sans', 'Inter', -apple-system, sans-serif");
+    badgeText.setAttribute("font-weight", "700");
+    badgeText.setAttribute("letter-spacing", "0.04em");
     badgeText.textContent = `📡 STORM DIRECTION: ${rn.direction_degrees.toFixed(0)}° (${rn.cardinal_direction}) ➔ ${rn.speed_kmh.toFixed(1)} km/h`;
     radarG.appendChild(badgeText);
 
@@ -1695,7 +1716,7 @@ function drawHydrograph(scenarioId) {
   ctx.clearRect(0, 0, width, height);
 
   // Hyetograph (Neutral Rain Bars)
-  ctx.fillStyle = "rgba(161, 161, 170, 0.22)";
+  ctx.fillStyle = "rgba(100, 116, 139, 0.25)";
   const steps = 180;
   for (let m = 0; m <= steps; m += 2) {
     const normT = m / 120.0;
@@ -1707,7 +1728,7 @@ function drawHydrograph(scenarioId) {
   }
 
   // Flood Depth Hydrograph Line (Warm Amber Water Depth)
-  ctx.strokeStyle = "#f59e0b";
+  ctx.strokeStyle = "#d97706";
   ctx.lineWidth = 2.0;
   ctx.beginPath();
 
@@ -1821,6 +1842,19 @@ if (btnDownloadReport) {
     }, 1500);
   });
 }
+
+// Live UTC & Grid Synchronized Clock for Government Masthead
+function updateGovClock() {
+  const clockEl = document.getElementById("gov-utc-clock");
+  if (!clockEl) return;
+  const now = new Date();
+  const h = String(now.getUTCHours()).padStart(2, "0");
+  const m = String(now.getUTCMinutes()).padStart(2, "0");
+  const s = String(now.getUTCSeconds()).padStart(2, "0");
+  clockEl.textContent = `UTC ${h}:${m}:${s} // MET-GRID SECURE`;
+}
+setInterval(updateGovClock, 1000);
+updateGovClock();
 
 // Initial Boot
 setupLayerToggles();

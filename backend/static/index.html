@@ -7,30 +7,54 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/app.css?v=16.0">
-
-
-
-
-
-
-
-
+  <link href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400&family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/app.css?v=19.0">
 
 </head>
 
-
-
 <body>
+
+  <!-- OFFICIAL GOVERNMENT MASTHEAD BANNER -->
+  <div class="gov-masthead">
+    <div class="gov-masthead-inner">
+      <div class="gov-masthead-left">
+        <span class="gov-emblem-badge">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          </svg>
+        </span>
+        <span class="gov-agency-title">NATIONAL DISASTER MANAGEMENT &bull; HYDROMETEOROLOGICAL INTELLIGENCE</span>
+        <span class="gov-divider">•</span>
+        <span class="gov-security-tag">OFFICIAL CIVIL PROTECTION NETWORK</span>
+      </div>
+      <div class="gov-masthead-right">
+        <span class="gov-live-sync">
+          <span class="gov-pulse-dot"></span> SECURE GOV GRID
+        </span>
+        <span class="gov-divider">•</span>
+        <span id="gov-utc-clock" class="gov-clock">UTC 00:00:00 // LIVE</span>
+      </div>
+    </div>
+  </div>
 
   <!-- 1. TOP NAVIGATION HEADER -->
   <header class="top-navbar">
     <div class="brand-section">
-      <span class="brand-logo">🌐</span>
-      <span class="brand-title">Drain Out</span>
+      <div class="brand-crest">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/>
+          <line x1="2" y1="12" x2="22" y2="12"/>
+          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+        </svg>
+      </div>
+      <div class="brand-titles-wrap">
+        <div class="brand-title-row">
+          <span class="brand-title">DRAIN OUT</span>
+          <span class="brand-gov-tag">GOV-CIVIL</span>
+        </div>
+        <span class="brand-sub">URBAN FLOOD EARLY WARNING & EMERGENCY NAVIGATION</span>
+      </div>
       <div class="status-badge" id="system-status-badge">
-
         <span class="dot"></span>
         <span id="system-status-text">Normal Operations</span>
       </div>
@@ -230,7 +254,7 @@
         <!-- Physics-Guided ML Surrogate Status Strip -->
         <div class="pgml-status-strip" title="AURA-FLOOD XGBoost Machine Learning Nowcasting Engine">
           <div class="pgml-tag"><span class="pulse-dot-cyan"></span> <strong>AURA-FLOOD XGBoost:</strong> <span id="pgml-latency-val">0.15 ms</span></div>
-          <div class="pgml-meta">AI Peak: <span id="pgml-peak-val" style="color: #ffffff; font-weight: 700;">0.0 cm</span> &bull; R²: <strong>0.98</strong> &bull; Validated: <strong style="color: #10b981;">GO</strong></div>
+          <div class="pgml-meta">AI Peak: <span id="pgml-peak-val" style="color: #0f172a; font-weight: 700;">0.0 cm</span> &bull; R²: <strong>0.98</strong> &bull; Validated: <strong style="color: #059669;">GO</strong></div>
         </div>
 
         <div class="card-subtext" id="degraded-reasons-text">Continuous live city monitoring combining physical drainage simulation with AI nowcasting.</div>
@@ -334,7 +358,7 @@
           <div class="avoid-group">
             <div class="avoid-group-header unsafe-hdr">
               <span>⛔ Closed Roads (Inundated ≥ 25 cm)</span>
-              <span id="unsafe-count-tag" style="font-size: 8.5px; color: #fca5a5;">All roads open</span>
+              <span id="unsafe-count-tag" style="font-size: 8.5px; color: #dc2626;">All roads open</span>
             </div>
             <div class="avoid-pills-container" id="unsafe-pills-wrap">
               <span class="avoid-pill clear">✅ All roads are currently passable</span>
@@ -344,7 +368,7 @@
           <div class="avoid-group">
             <div class="avoid-group-header high-hdr">
               <span>⚠️ Caution: Deep Water (15–25 cm)</span>
-              <span id="high-count-tag" style="font-size: 8.5px; color: #fdba74;">No warnings</span>
+              <span id="high-count-tag" style="font-size: 8.5px; color: #ea580c;">No warnings</span>
             </div>
             <div class="avoid-pills-container" id="high-pills-wrap">
               <span class="avoid-pill clear">✅ No flood detours required</span>
@@ -440,6 +464,6 @@
     </aside>
   </main>
 
-  <script src="/static/app.js?v=16.0"></script>
+  <script src="/static/app.js?v=18.0"></script>
 </body>
 </html>
