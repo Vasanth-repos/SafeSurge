@@ -228,11 +228,15 @@ def _metres_xy(coords: list[list[float]]) -> np.ndarray:
 
 def _samples(xy: np.ndarray) -> np.ndarray:
     """Points every SAMPLE_M along a line, both ends included."""
-    out = [xy[0]]
-    for p, q in zip(xy[:-1], xy[1:]):
-        steps = max(1, int(np.ceil(np.hypot(*(q - p)) / SAMPLE_M)))
-        out.extend(p + (q - p) * (k / steps) for k in range(1, steps + 1))
-    return np.array(out)
+    pts = xy.tolist()
+    out = [pts[0]]
+    for (x0, y0), (x1, y1) in zip(pts[:-1], pts[1:]):
+        dx, dy = x1 - x0, y1 - y0
+        steps = max(1, int(math.ceil(math.hypot(dx, dy) / SAMPLE_M)))
+        for k in range(1, steps + 1):
+            f = k / steps
+            out.append([x0 + dx * f, y0 + dy * f])
+    return np.asarray(out, dtype=np.float64)
 
 
 def _sheet_drains(survey: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], set[int]]:
@@ -252,42 +256,83 @@ def _sheet_drains(survey: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], s
     zones = {f"N{int(s['ward']):03d}": s["zone"] for s in ward_sheets().values()}
 
     kept: list[dict[str, Any]] = []
-    kept_tree_pts: list[np.ndarray] = []
+    sheet_index: list[tuple[float, float, float, float, cKDTree]] = []
     for sheet in sheets:
         if (sheet.get("georeference") or {}).get("from") != ["grid lines"]:
             continue
         nodes = sheet["network"]["nodes"]
-        others = cKDTree(np.vstack(kept_tree_pts)) if kept_tree_pts else None
+        edges_data = []
+        pts_list = []
         for edge in sheet["network"]["edges"]:
             xy = _metres_xy(edge["coords"])
-            if others is not None:
-                dist, _ = others.query(_samples(xy))
-                if (dist < DUPLICATE_M).mean() >= SAME_SHARE:
-                    continue                           # drawn on the neighbouring sheet too
+            samp = _samples(xy)
+            edges_data.append((edge, xy, samp))
+            pts_list.append(samp)
+        if not edges_data:
+            continue
+
+        all_pts = np.vstack(pts_list)
+        sminx, sminy = float(all_pts[:, 0].min()) - DUPLICATE_M, float(all_pts[:, 1].min()) - DUPLICATE_M
+        smaxx, smaxy = float(all_pts[:, 0].max()) + DUPLICATE_M, float(all_pts[:, 1].max()) + DUPLICATE_M
+        overlapping = [tr for x0, y0, x1, y1, tr in sheet_index
+                       if not (x1 < sminx or x0 > smaxx or y1 < sminy or y0 > smaxy)]
+
+        if overlapping:
+            min_dist = np.full(len(all_pts), np.inf)
+            for tr in overlapping:
+                dist, _ = tr.query(all_pts)
+                min_dist = np.minimum(min_dist, dist)
+        else:
+            min_dist = None
+
+        offset = 0
+        new_pts = []
+        for edge, xy, samp in edges_data:
+            n_pts = len(samp)
+            if min_dist is not None and (min_dist[offset:offset + n_pts] < DUPLICATE_M).mean() >= SAME_SHARE:
+                offset += n_pts
+                continue                               # drawn on the neighbouring sheet too
+            offset += n_pts
             a, b = nodes[edge["a"]], nodes[edge["b"]]
-            kept.append({"sheet": sheet["ward"], "edge": edge, "a": a, "b": b, "xy": xy})
-        if kept:
-            kept_tree_pts = [np.vstack([_samples(k["xy"]) for k in kept])]
+            kept.append({"sheet": sheet["ward"], "edge": edge, "a": a, "b": b, "xy": xy, "samp": samp})
+            new_pts.append(samp)
+
+        if new_pts:
+            pts_arr = np.vstack(new_pts)
+            sheet_index.append((float(pts_arr[:, 0].min()), float(pts_arr[:, 1].min()),
+                                float(pts_arr[:, 0].max()), float(pts_arr[:, 1].max()),
+                                cKDTree(pts_arr)))
 
     if not kept:
         return [], set()
-    sheet_pts = np.vstack([_samples(k["xy"]) for k in kept])
-    owner = np.concatenate([[i] * len(_samples(k["xy"])) for i, k in enumerate(kept)])
+    sheet_pts = np.vstack([k["samp"] for k in kept])
+    owner = np.concatenate([[i] * len(k["samp"]) for i, k in enumerate(kept)])
     tree = cKDTree(sheet_pts)
 
     replaced: set[int] = set()
     nearest_survey: dict[int, tuple[float, int]] = {}
-    for j, drain in enumerate(survey):
+    survey_pts: list[np.ndarray] = []
+    survey_lens: list[int] = []
+    for drain in survey:
         pts = _samples(_metres_xy(drain["coords"]))
-        dist, idx = tree.query(pts)
-        close = dist < SAME_DRAIN_M
-        if close.mean() >= SAME_SHARE:
-            replaced.add(j)
-        # Each sheet drain takes its attributes from the survey drain it lies along.
-        for d, i in zip(dist[close], idx[close]):
-            k = int(owner[i])
-            if k not in nearest_survey or d < nearest_survey[k][0]:
-                nearest_survey[k] = (float(d), j)
+        survey_pts.append(pts)
+        survey_lens.append(len(pts))
+    if survey_pts:
+        all_survey = np.vstack(survey_pts)
+        all_dist, all_idx = tree.query(all_survey)
+        pos = 0
+        for j, n_pts in enumerate(survey_lens):
+            dist = all_dist[pos:pos + n_pts]
+            idx = all_idx[pos:pos + n_pts]
+            pos += n_pts
+            close = dist < SAME_DRAIN_M
+            if close.mean() >= SAME_SHARE:
+                replaced.add(j)
+            # Each sheet drain takes its attributes from the survey drain it lies along.
+            for d, i in zip(dist[close].tolist(), idx[close].tolist()):
+                k = int(owner[i])
+                if k not in nearest_survey or d < nearest_survey[k][0]:
+                    nearest_survey[k] = (d, j)
 
     out = []
     for i, k in enumerate(kept):

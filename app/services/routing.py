@@ -24,16 +24,13 @@ oneway tag to fix it.
 """
 
 import heapq
-import json
 import math
 from typing import Any
 
 import numpy as np
 from scipy.spatial import cKDTree
 
-from app import config
-from app.services import terrain
-from app.services.street_index import densify
+from app.services import osm, terrain
 
 WET_CM = 5.0
 IMPASSABLE_CM = 30.0
@@ -59,61 +56,79 @@ def load() -> dict[str, Any]:
     if _graph is not None:
         return _graph
 
-    roads = json.loads(config.STREETS_GEOJSON.read_text(encoding="utf-8"))["features"]
-    key = lambda c: (round(c[0], 7), round(c[1], 7))
+    roads = osm.load_streets()["features"]
 
     # A vertex two roads share, or a road's end, is a junction; the rest is shape.
-    seen: dict[tuple, int] = {}
+    seen: dict[tuple[float, float], int] = {}
+    road_keys: list[list[tuple[float, float]]] = []
     for road in roads:
         coords = road["geometry"]["coordinates"]
-        for c in coords:
-            seen[key(c)] = seen.get(key(c), 0) + 1
-        for c in (coords[0], coords[-1]):
-            seen[key(c)] = seen.get(key(c), 0) + 2
+        keys = [(round(c[0], 7), round(c[1], 7)) for c in coords]
+        road_keys.append(keys)
+        for k in keys:
+            seen[k] = seen.get(k, 0) + 1
+        seen[keys[0]] += 2
+        seen[keys[-1]] += 2
 
-    node_id: dict[tuple, int] = {}
+    node_id: dict[tuple[float, float], int] = {}
     points: list[list[float]] = []
     edges: list[dict[str, Any]] = []
     adjacency: list[list[tuple[int, int]]] = []
+    hypot = math.hypot
+    m_lon, m_lat = M_LON, M_LAT
 
-    def node(c: list[float]) -> int:
-        k = key(c)
-        if k not in node_id:
-            node_id[k] = len(points)
-            points.append([c[0], c[1]])
-            adjacency.append([])
-        return node_id[k]
-
-    for road in roads:
+    for road, keys in zip(roads, road_keys):
         coords = road["geometry"]["coordinates"]
         props = road["properties"]
+        name = props.get("name")
+        highway = props.get("highway")
+        bridge = bool(props.get("bridge"))
         start = 0
-        for i in range(1, len(coords)):
-            if seen[key(coords[i])] < 2 and i < len(coords) - 1:
+        n_coords = len(coords)
+        for i in range(1, n_coords):
+            if seen[keys[i]] < 2 and i < n_coords - 1:
                 continue
-            shape = coords[start:i + 1]
-            a, b = node(shape[0]), node(shape[-1])
-            if a != b:
-                index = len(edges)
-                edges.append({
-                    "a": a, "b": b, "shape": shape,
-                    "length_m": sum(_metres(p, q) for p, q in zip(shape, shape[1:])),
-                    "name": props.get("name"),
-                    "highway": props.get("highway"),
-                    # The DEM under a bridge is the river: its "water" is not on the deck.
-                    "bridge": bool(props.get("bridge")),
-                })
-                adjacency[a].append((b, index))
-                adjacency[b].append((a, index))
+            ka, kb = keys[start], keys[i]
+            if ka != kb:
+                a = node_id.get(ka)
+                if a is None:
+                    a = len(points)
+                    node_id[ka] = a
+                    points.append([coords[start][0], coords[start][1]])
+                    adjacency.append([])
+                b = node_id.get(kb)
+                if b is None:
+                    b = len(points)
+                    node_id[kb] = b
+                    points.append([coords[i][0], coords[i][1]])
+                    adjacency.append([])
+                if a != b:
+                    shape = coords[start:i + 1]
+                    length_m = 0.0
+                    px, py = shape[0]
+                    for qx, qy in shape[1:]:
+                        length_m += hypot((qx - px) * m_lon, (qy - py) * m_lat)
+                        px, py = qx, qy
+                    index = len(edges)
+                    edges.append({
+                        "a": a, "b": b, "shape": shape,
+                        "length_m": length_m,
+                        "name": name,
+                        "highway": highway,
+                        # The DEM under a bridge is the river: its "water" is not on the deck.
+                        "bridge": bridge,
+                    })
+                    adjacency[a].append((b, index))
+                    adjacency[b].append((a, index))
             start = i
 
-    xy = np.asarray(points)
+    xy = np.asarray(points, dtype=np.float64)
     _graph = {
         "points": points,
         "edges": edges,
         "adjacency": adjacency,
         "length": np.array([e["length_m"] for e in edges]),
-        "tree": cKDTree(np.c_[xy[:, 0] * M_LON, xy[:, 1] * M_LAT]),
+        "tree": cKDTree(np.c_[xy[:, 0] * m_lon, xy[:, 1] * m_lat]),
     }
     return _graph
 
@@ -134,19 +149,45 @@ def edge_depths_cm(model: dict[str, Any], depth_grid_m: np.ndarray) -> np.ndarra
     graph = load()
     if graph.get("cells_for") != id(model):
         rows_n, cols_n = model["surface"].shape
-        cells, owners = [], []
+        north, west = model["north"], model["west"]
+        lat_step, lon_step = model["lat_step"], model["lon_step"]
+        m_per_deg = terrain.M_PER_DEG
+        deg2rad = math.pi / 180.0
+        cos, hypot, ceil = math.cos, math.hypot, math.ceil
+        lons: list[float] = []
+        lats: list[float] = []
+        edge_ids: list[int] = []
         for index, edge in enumerate(graph["edges"]):
             if edge["bridge"]:
                 continue
-            xy = np.asarray(densify(edge["shape"], SAMPLE_M))
-            rows = np.floor((model["north"] - xy[:, 1]) / model["lat_step"]).astype(np.int64)
-            cols = np.floor((xy[:, 0] - model["west"]) / model["lon_step"]).astype(np.int64)
-            inside = (rows >= 0) & (rows < rows_n) & (cols >= 0) & (cols < cols_n)
-            flat = rows[inside] * cols_n + cols[inside]
-            cells.append(flat)
-            owners.append(np.full(flat.size, index))
-        graph["cells"] = np.concatenate(cells)
-        graph["owners"] = np.concatenate(owners)
+            shape = edge["shape"]
+            lon1, lat1 = shape[0]
+            lons.append(lon1)
+            lats.append(lat1)
+            edge_ids.append(index)
+            for lon2, lat2 in shape[1:]:
+                dx = (lon2 - lon1) * m_per_deg * cos((lat1 + lat2) * 0.5 * deg2rad)
+                dy = (lat2 - lat1) * m_per_deg
+                dist = hypot(dx, dy)
+                if dist > SAMPLE_M:
+                    pieces = ceil(dist / SAMPLE_M)
+                    dlon, dlat = (lon2 - lon1) / pieces, (lat2 - lat1) / pieces
+                    for k in range(1, pieces):
+                        lons.append(lon1 + dlon * k)
+                        lats.append(lat1 + dlat * k)
+                        edge_ids.append(index)
+                lons.append(lon2)
+                lats.append(lat2)
+                edge_ids.append(index)
+                lon1, lat1 = lon2, lat2
+        lon_a = np.asarray(lons, dtype=np.float64)
+        lat_a = np.asarray(lats, dtype=np.float64)
+        own_a = np.asarray(edge_ids, dtype=np.int64)
+        rows = np.floor((north - lat_a) / lat_step).astype(np.int64)
+        cols = np.floor((lon_a - west) / lon_step).astype(np.int64)
+        inside = (rows >= 0) & (rows < rows_n) & (cols >= 0) & (cols < cols_n)
+        graph["cells"] = rows[inside] * cols_n + cols[inside]
+        graph["owners"] = own_a[inside]
         graph["cells_for"] = id(model)
 
     depth = np.zeros(len(graph["edges"]))

@@ -6,6 +6,7 @@ has to reach into another route for a constant.
 """
 
 import os
+import tempfile
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -15,9 +16,13 @@ from dotenv import load_dotenv
 APP_DIR = Path(__file__).resolve().parent
 ROOT_DIR = APP_DIR.parent
 DATA_DIR = APP_DIR / "data"
+PREBUILT_DIR = DATA_DIR / "prebuilt"
 STATIC_DIR = APP_DIR / "static"
 TEMPLATES_DIR = APP_DIR / "templates"
-CACHE_DIR = DATA_DIR / "cache"
+IS_SERVERLESS = bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
+CACHE_DIR = Path(os.getenv("CACHE_DIR") or (
+    Path(tempfile.gettempdir()) / "safesurge_cache" if IS_SERVERLESS else DATA_DIR / "cache"
+))
 
 load_dotenv(ROOT_DIR / ".env")
 
@@ -35,7 +40,9 @@ WARD_POINTS_JSON = DATA_DIR / "ward_points.json"        # scripts/digitise_wards
 BUILDINGS_NPZ = DATA_DIR / "building_fraction.npz"      # scripts/fetch_buildings.py
 WATER_BODIES_NPZ = DATA_DIR / "water_bodies.npz"        # scripts/fetch_buildings.py water
 STREETS_GEOJSON = DATA_DIR / "chennai_streets.geojson"  # cached from Overpass
+STREETS_GEOJSON_GZ = DATA_DIR / "chennai_streets.geojson.gz"
 WATERWAYS_GEOJSON = DATA_DIR / "chennai_waterways.geojson"
+WATERWAYS_GEOJSON_GZ = DATA_DIR / "chennai_waterways.geojson.gz"
 CERT_DIR = ROOT_DIR / "certs"                           # scripts/make_cert.py
 
 # ─── Study area ──────────────────────────────────────────────────────────────────
@@ -70,5 +77,6 @@ DEM_SOURCE = os.getenv("DEM_SOURCE", "").strip()
 # Development server auto-reload; off unless asked for.
 RELOAD = os.getenv("RELOAD", "").lower() in {"1", "true", "yes"}
 # Worker processes for flood forecasts, one storm per core at a time. Each holds its
-# own copy of the city model (about 350 MB). Default: half the cores, at most 6.
-FORECAST_WORKERS = int(os.getenv("FORECAST_WORKERS", str(min(6, max(1, (os.cpu_count() or 2) // 2)))))
+# own copy of the city model (about 350 MB). Default: half the cores, at most 6 (0 on serverless).
+_default_workers = "0" if IS_SERVERLESS else str(min(6, max(1, (os.cpu_count() or 2) // 2)))
+FORECAST_WORKERS = int(os.getenv("FORECAST_WORKERS", _default_workers))

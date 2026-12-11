@@ -268,20 +268,31 @@ def network(edges: list[dict[str, Any]]) -> dict[str, Any]:
         j = carrier.get(edge["nodes"][-1])
         downstream.append(j if j is not None and j != i and _downhill(edge, edges[j]) else None)
 
-    while True:
+    order = _topological(downstream)
+    if len(order) < len(edges):
+        # Functional graph (out-degree <= 1): walk unsettled components once and cut one
+        # edge per cycle before running a single final topological sort.
+        state = [0] * len(edges)
+        for k in order:
+            state[k] = 2
+        for start in range(len(edges)):
+            if state[start] != 0:
+                continue
+            path: list[int] = []
+            pos: dict[int, int] = {}
+            cur: int | None = start
+            while cur is not None and state[cur] == 0:
+                state[cur] = 1
+                pos[cur] = len(path)
+                path.append(cur)
+                cur = downstream[cur]
+            if cur is not None and state[cur] == 1:
+                loop = path[pos[cur]:]
+                cut = min(loop, key=lambda k: edges[k]["head"] if _known(edges[k]["head"]) else math.inf)
+                downstream[cut] = None
+            for k in path:
+                state[k] = 2
         order = _topological(downstream)
-        if len(order) == len(edges):
-            break
-        # A loop through unsurveyed inverts: walk it and cut it.
-        done = set(order)
-        i = next(k for k in range(len(edges)) if k not in done)
-        seen: dict[int, int] = {}
-        while i not in seen:
-            seen[i] = len(seen)
-            i = downstream[i]
-        loop = [k for k, at in seen.items() if at >= seen[i]]
-        cut = min(loop, key=lambda k: edges[k]["head"] if _known(edges[k]["head"]) else math.inf)
-        downstream[cut] = None
     return {"carrier": carrier, "downstream": downstream, "order": order}
 
 

@@ -30,3 +30,23 @@ def test_service_errors_become_json() -> None:
 def test_request_validation() -> None:
     assert client.get("/data-collection/route", params={"from_lat": 13.0}).status_code == 422
     assert client.get("/data-collection/drain-hydraulics").status_code == 422
+
+
+def test_vercel_entrypoint_and_static_security() -> None:
+    from main import app as vercel_app
+
+    vercel_client = TestClient(vercel_app)
+    for url, ctype in (
+        ("/?__path__=/", "text/html"),
+        ("/api/index.py?__path__=/resources", "text/html"),
+        ("/api/index.py?__path__=/static/css/home.css", "text/css"),
+    ):
+        resp = vercel_client.get(url)
+        assert resp.status_code == 200 and ctype in resp.headers["content-type"]
+
+    # Path traversal outside static directory must be rejected.
+    assert vercel_client.get("/api/index.py?__path__=/static/../config.py").status_code == 404
+
+    # Compressed GeoJSON layers must serve cleanly with gzip or uncompressed.
+    wat = vercel_client.get("/api/index.py?__path__=/data-collection/waterways")
+    assert wat.status_code == 200 and wat.json()["type"] == "FeatureCollection"

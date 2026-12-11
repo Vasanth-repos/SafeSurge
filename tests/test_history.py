@@ -13,6 +13,10 @@ def test_polygon_rings() -> None:
                            "((80.3 13.0, 80.4 13.0, 80.4 13.1, 80.3 13.0)))")
     assert len(rings) == 2 and rings[1][0].tolist() == [80.3, 13.0]
     assert len(history._rings("POLYGON ((1 1, 2 1, 2 2, 1 1))")) == 1
+    rr, cc = history._fill_polygon(np.array([1.0, 1.0, 5.0, 5.0]), np.array([1.0, 5.0, 5.0, 1.0]), (8, 8))
+    grid = np.zeros((8, 8), dtype=bool)
+    grid[rr, cc] = True
+    assert grid[3, 3] and not grid[0, 0] and not grid[7, 7]
 
 
 def test_recorded_rule() -> None:

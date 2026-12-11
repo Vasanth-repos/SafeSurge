@@ -19,7 +19,6 @@ from pathlib import Path
 # has to be added before the app package can be imported.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import uvicorn  # noqa: E402
 from fastapi import FastAPI  # noqa: E402
 from fastapi.middleware.gzip import GZipMiddleware  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
@@ -50,6 +49,11 @@ async def _start_forecasting() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    if config.IS_SERVERLESS:
+        # Serverless functions warm on demand and freeze after responding; background
+        # precomputation loops would contend with requests or time out.
+        yield
+        return
     # Building the drain network and the flood model takes seconds from the disk cache
     # and minutes without it; doing it here, in the background, keeps it off the first
     # request. Requests that arrive first run in a thread until the pool is up.
@@ -70,6 +74,8 @@ app.mount("/static", StaticFiles(directory=config.STATIC_DIR), name="static")
 
 
 if __name__ == "__main__":
+    import uvicorn
+
     # Browsers only expose GPS to secure pages, so HTTPS is used whenever certificates
     # exist. Generate them with scripts/make_cert.py.
     cert, key = config.CERT_DIR / "cert.pem", config.CERT_DIR / "key.pem"

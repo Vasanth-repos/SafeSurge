@@ -15,13 +15,13 @@ or drone DSM changes only the files this module reads.
 
 import logging
 import math
-from io import BytesIO
+import struct
+import zlib
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import tifffile
-from PIL import Image
 from scipy.ndimage import minimum_filter
 
 from app import config
@@ -120,10 +120,16 @@ def source_info() -> dict[str, Any]:
     sources = _load_sources()
     if not sources:
         return {"name": None, "kind": None, "files": []}
+    files = []
+    for r in sources:
+        try:
+            files.append(r["path"].relative_to(config.ROOT_DIR).as_posix())
+        except ValueError:
+            files.append(r["path"].name)
     return {
         "name": sources[0]["name"] if len(sources) == 1 else "Copernicus GLO-30 tiles",
         "kind": sources[0]["kind"],
-        "files": [str(r["path"].relative_to(config.ROOT_DIR)) for r in sources],
+        "files": files,
     }
 
 
@@ -277,9 +283,23 @@ def relief_image(dem: dict[str, Any], opacity: float = 0.7) -> bytes:
 
     alpha = np.where(valid, int(round(255 * opacity)), 0)
     rgba = np.dstack([np.clip(rgb, 0, 255), alpha]).astype(np.uint8)
-    buffer = BytesIO()
-    Image.fromarray(rgba, "RGBA").save(buffer, format="PNG", optimize=True)
-    return buffer.getvalue()
+    return _encode_rgba_png(rgba)
+
+
+def _encode_rgba_png(rgba: np.ndarray) -> bytes:
+    """Encode an (H, W, 4) uint8 RGBA array as a valid PNG without Pillow."""
+    height, width, _ = rgba.shape
+    raw = np.empty((height, width * 4 + 1), dtype=np.uint8)
+    raw[:, 0] = 0  # PNG filter type 0 (None) per scanline
+    raw[:, 1:] = rgba.reshape(height, width * 4)
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    idat = zlib.compress(raw.tobytes(), level=6)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", idat) + chunk(b"IEND", b"")
 
 
 # The relief image is the same for every visitor and slow to draw, so it is drawn once.

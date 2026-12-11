@@ -44,8 +44,17 @@ DATA_SOURCES.md
 
 # Large static PDF maps (214 MB) that exceed serverless function limits
 Ward/
+Historical Flood/
+app/data/cache/
+scripts/
+
+# Environment and local secrets
+.env
+.env.*
+!.env.example
 
 # Local certs and offline OCR caches
 certs/
 .ward_ocr/
 .osm_buildings/
+*.tmp

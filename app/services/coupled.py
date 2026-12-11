@@ -199,6 +199,9 @@ def build_surface(model: dict[str, Any]) -> dict[str, Any]:
     # Water in a zone below the lowest crest to a neighbour cannot leave towards it.
     surface_model["vc_a"] = volume_below(surface_model, pa, cmin)
     surface_model["vc_b"] = np.where(pb == sea, 0.0, volume_below(surface_model, np.minimum(pb, sea - 1), cmin))
+    z_level, z_area = levels(surface_model, np.zeros(n))
+    surface_model["zero_level"] = z_level
+    surface_model["zero_area"] = z_area
     return surface_model
 
 
@@ -208,19 +211,30 @@ def levels(s: dict[str, Any], volume: np.ndarray) -> tuple[np.ndarray, np.ndarra
     An empty zone stands at its lowest cell. The sea is held at SEA_LEVEL_M with an
     unbounded area.
     """
-    z = s["zones"]
-    v = volume[z]
+    if "zero_level" in s:
+        level = s["zero_level"].copy()
+        area = s["zero_area"].copy()
+        z = s["zones"]
+        v = volume[z]
+        wet = v > 0
+        if not wet.any():
+            return level, area
+        z, v = z[wet], v[wet]
+    else:
+        level = np.full(s["n"], -np.inf)
+        area = np.zeros(s["n"])
+        z = s["zones"]
+        v = volume[z]
+        level[s["sea"]] = SEA_LEVEL_M
+        area[s["sea"]] = np.inf
+
     idx = np.searchsorted(s["vkey"], z * s["vscale"] + v, side="right")
     # Past its highest cell a zone is covered wall to wall and keeps rising evenly.
     k = np.clip(idx - s["start"][z], 1, s["size"][z])
     idx = s["start"][z] + k
     covered = s["cum_area"][idx - 1] - s["base_area"][z]
-    level = np.full(s["n"], -np.inf)
     level[z] = (v + s["cum_elev"][idx - 1] - s["base_elev"][z]) / covered
-    area = np.zeros(s["n"])
     area[z] = covered
-    level[s["sea"]] = SEA_LEVEL_M
-    area[s["sea"]] = np.inf
     return level, area
 
 
@@ -267,15 +281,21 @@ def exchange(s: dict[str, Any], volume: np.ndarray, dt: float) -> float:
     dst = np.where(forward, pb, pa)
     moved = np.abs(flow) * dt
     active = moved > 0
+    if not active.any():
+        lost = float(volume[s["sea"]])
+        volume[s["sea"]] = 0.0
+        return lost
+    src, dst, moved = src[active], dst[active], moved[active]
+    forward, cmin = forward[active], cmin[active]
     # A zone can only give what stands above the lowest crest towards its neighbour...
-    above_crest = volume[src] - np.where(forward, s["vc_a"], s["vc_b"])
+    above_crest = volume[src] - np.where(forward, s["vc_a"][active], s["vc_b"][active])
     moved = np.minimum(moved, np.maximum(above_crest, 0.0))
     # ...and never so much that the two levels cross. Shared between every neighbour
     # a zone is draining into at once.
     a_src, a_dst = np.maximum(area[src], s["cell_area_m2"]), np.maximum(area[dst], s["cell_area_m2"])
     finite = np.where(np.isinf(a_dst), 1.0, a_dst)
     shared = np.where(np.isinf(a_dst), a_src, a_src * finite / (a_src + finite))
-    fanout = np.bincount(src[active], minlength=s["n"])
+    fanout = np.bincount(src, minlength=s["n"])
     drowned = level[dst] > cmin
     cap = EQUALISE * (level[src] - level[dst]) * shared / np.maximum(fanout[src], 1)
     moved = np.where(drowned, np.minimum(moved, np.maximum(cap, 0.0)), moved)
@@ -563,14 +583,17 @@ def simulate(s: dict[str, Any], net: dict[str, Any], rain_mm: Any, step_minutes:
         level, _ = levels(s, volume)
         depth = level[in_zone] - in_ground
         wet = (depth > 0) & (volume[in_zone] > 0) & drains_zone
-        demand = np.where(wet, grate_capacity(g_in, o_in, np.where(wet, depth, 0.0)) * dt, 0.0)
+        demand = np.zeros(inlet.size)
         if wet.any():
-            available = np.where(wet, volume[in_zone] - volume_below(s, in_zone, np.where(wet, in_ground, -np.inf)), 0.0)
-            demand = np.minimum(demand, np.maximum(available, 0.0))
+            w_zones = in_zone[wet]
+            w_dem = grate_capacity(g_in[wet], o_in[wet], depth[wet]) * dt
+            available = np.maximum(volume[w_zones] - volume_below(s, w_zones, in_ground[wet]), 0.0)
+            w_dem = np.minimum(w_dem, available)
             most = np.zeros(n)
-            np.maximum.at(most, in_zone, available)
-            asked = np.bincount(in_zone, weights=demand, minlength=n)
-            demand *= np.divide(most, asked, out=np.ones(n), where=asked > most)[in_zone]
+            np.maximum.at(most, w_zones, available)
+            asked = np.bincount(w_zones, weights=w_dem, minlength=n)
+            w_dem *= np.divide(most, asked, out=np.ones(n), where=asked > most)[w_zones]
+            demand[wet] = w_dem
 
         intercept = np.zeros(nodes_n)
         pond = np.zeros(nodes_n)

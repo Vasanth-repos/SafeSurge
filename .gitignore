@@ -13,6 +13,15 @@ app/data/*
 !app/data/water_bodies.npz
 # The model's checked accuracy against the flood record (scripts/validate_history.py).
 !app/data/validation.json
+# Cropped Copernicus DEM and compressed OpenStreetMap layers for serverless deployments.
+!app/data/dem/
+app/data/dem/*
+!app/data/dem/COP30.tif
+!app/data/chennai_streets.geojson.gz
+!app/data/chennai_waterways.geojson.gz
+!app/data/prebuilt/
+app/data/prebuilt/*
+!app/data/prebuilt/*.pkl.gz
 
 # OCR cache from digitise_wards.py
 .ward_ocr/

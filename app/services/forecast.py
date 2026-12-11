@@ -49,12 +49,16 @@ def coupled_system() -> dict[str, Any]:
         if not _system:
             model = surface_model()
             drains, network_graph = drain_network.load_drains(), drain_network.drain_graph()
-            inputs = [*drain_network.network_inputs(), *surface.model_inputs(),
-                      *diskcache.sources(coupled)]
-            zones, network = diskcache.cached(
-                "coupled", inputs,
-                lambda: (lambda s: (s, coupled.build_network(model, s, drains, network_graph)))(
-                    coupled.build_surface(model)))
+            if config.IS_SERVERLESS:
+                zones = coupled.build_surface(model)
+                network = coupled.build_network(model, zones, drains, network_graph)
+            else:
+                inputs = [*drain_network.network_inputs(), *surface.model_inputs(),
+                          *diskcache.sources(coupled)]
+                zones, network = diskcache.cached(
+                    "coupled", inputs,
+                    lambda: (lambda s: (s, coupled.build_network(model, s, drains, network_graph)))(
+                        coupled.build_surface(model)))
             _system.update({"model": model, "surface": zones, "network": network,
                             "summary": coupled.coupled_summary(network, zones)})
     return _system

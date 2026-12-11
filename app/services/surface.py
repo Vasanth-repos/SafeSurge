@@ -15,6 +15,7 @@ street by street.
      a step is the zone's water level less its ground.
 """
 
+import heapq
 import json
 import math
 import threading
@@ -23,11 +24,9 @@ from typing import Any
 
 import numpy as np
 from scipy import ndimage
-from skimage.morphology import area_closing, h_minima
-from skimage.segmentation import watershed
 
 from app import config
-from app.services import channels, diskcache, street_index, terrain
+from app.services import channels, diskcache, osm, street_index, terrain
 from app.services.street_index import densify
 
 # A dip shallower than this is DEM noise, not somewhere water stands on its own.
@@ -53,6 +52,47 @@ _model: dict[str, Any] | None = None
 _load_lock = threading.Lock()
 
 
+def _regional_minima(arr: np.ndarray, exclude: np.ndarray | None = None) -> np.ndarray:
+    """8-connected regional minima mask, excluding flat shelves that drain downhill."""
+    flat = arr == ndimage.minimum_filter(arr, size=3, mode="nearest")
+    if exclude is not None:
+        flat &= ~exclude
+    rows_n, cols_n = arr.shape
+    shifts = ((-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1))
+    while True:
+        changed = False
+        for dr, dc in shifts:
+            r0, r1 = max(0, -dr), rows_n - max(0, dr)
+            c0, c1 = max(0, -dc), cols_n - max(0, dc)
+            nr0, nr1 = max(0, dr), rows_n - max(0, -dr)
+            nc0, nc1 = max(0, dc), cols_n - max(0, -dc)
+            sub_flat = flat[r0:r1, c0:c1]
+            bad = sub_flat & (~flat[nr0:nr1, nc0:nc1]) & (arr[r0:r1, c0:c1] == arr[nr0:nr1, nc0:nc1])
+            if exclude is not None:
+                bad &= ~exclude[nr0:nr1, nc0:nc1]
+            if bad.any():
+                sub_flat[bad] = False
+                changed = True
+        if not changed:
+            break
+    return flat
+
+
+def _watershed(surface: np.ndarray, markers: np.ndarray) -> np.ndarray:
+    """8-connected seeded watershed via SciPy's IFT on 16-bit quantized heights."""
+    finite = np.isfinite(surface)
+    smin = float(np.min(surface[finite])) if finite.any() else 0.0
+    smax = float(np.max(surface[finite])) if finite.any() else 0.0
+    if smax <= smin:
+        quantized = np.zeros(surface.shape, dtype=np.uint16)
+    else:
+        scale = 65534.0 / (smax - smin)
+        quantized = np.clip(np.round((np.where(finite, surface, smin) - smin) * scale),
+                            0, 65534).astype(np.uint16)
+    return ndimage.watershed_ift(quantized, markers.astype(np.int32),
+                                 structure=np.ones((3, 3), dtype=int))
+
+
 def prepare(surface: np.ndarray, outlet: np.ndarray, cell_area_m2: float) -> dict[str, Any]:
     """Storage zones for one ground grid.
 
@@ -62,12 +102,83 @@ def prepare(surface: np.ndarray, outlet: np.ndarray, cell_area_m2: float) -> dic
     # Outlets set below everything, so the ground falling towards the sea is not taken
     # for a hollow at the shoreline.
     ground = np.where(outlet, surface.min() - 1.0, surface)
-    minima = h_minima(ground, MIN_HOLLOW_M).astype(bool) & ~outlet
+    rm = _regional_minima(ground, exclude=outlet)
+    raw_labels, raw_count = ndimage.label(rm, structure=_EIGHT)
+    if raw_count == 0:
+        sea = 1
+        zones = np.ones(surface.shape, dtype=np.int32)
+        return {"surface": surface, "labels": raw_labels, "basins": zones, "sea": sea,
+                "cell_area_m2": cell_area_m2}
+
+    raw_sea = raw_count + 1
+    raw_markers = raw_labels.copy()
+    raw_markers[outlet] = raw_sea
+    basins = _watershed(ground, raw_markers)
+
+    min_e = ndimage.minimum(ground, labels=raw_labels, index=np.arange(1, raw_count + 1))
+    sea_e = float(ground[outlet].min()) if outlet.any() else float(ground.min() - 1.0)
+    min_e = np.r_[0.0, min_e, sea_e]
+
+    rows_n, cols_n = ground.shape
+    edges_u, edges_v, edges_w = [], [], []
+    for dr, dc in ((0, 1), (1, 0), (1, 1), (1, -1)):
+        r0, r1 = max(0, -dr), rows_n - max(0, dr)
+        c0, c1 = max(0, -dc), cols_n - max(0, dc)
+        nr0, nr1 = max(0, dr), rows_n - max(0, -dr)
+        nc0, nc1 = max(0, dc), cols_n - max(0, -dc)
+        b1, b2 = basins[r0:r1, c0:c1], basins[nr0:nr1, nc0:nc1]
+        diff = b1 != b2
+        if diff.any():
+            edges_u.append(b1[diff])
+            edges_v.append(b2[diff])
+            edges_w.append(np.maximum(ground[r0:r1, c0:c1][diff], ground[nr0:nr1, nc0:nc1][diff]))
+
+    keep = [False] + [True] * raw_count + [False]
+    if edges_u:
+        eu = np.concatenate(edges_u)
+        ev = np.concatenate(edges_v)
+        ew = np.concatenate(edges_w)
+        # Deduplicate adjacent basin pairs keeping only the lowest saddle between each pair.
+        lo = np.minimum(eu, ev).astype(np.int64)
+        hi = np.maximum(eu, ev).astype(np.int64)
+        pair_key = lo * (raw_sea + 1) + hi
+        order = np.lexsort((ew, pair_key))
+        pk_sorted = pair_key[order]
+        first = np.r_[True, pk_sorted[1:] != pk_sorted[:-1]]
+        uniq = order[first]
+        eu, ev, ew = eu[uniq], ev[uniq], ew[uniq]
+        edge_order = np.argsort(ew, kind="mergesort")
+        parent = list(range(raw_sea + 1))
+        comp_min = min_e.tolist()
+        is_sea = [False] * (raw_sea + 1)
+        is_sea[raw_sea] = True
+
+        def find(x: int) -> int:
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        for idx in edge_order.tolist():
+            a, b = find(int(eu[idx])), find(int(ev[idx]))
+            if a == b:
+                continue
+            if is_sea[b] or (not is_sea[a] and comp_min[b] < comp_min[a]):
+                a, b = b, a
+            if not is_sea[b] and (float(ew[idx]) - comp_min[b] < MIN_HOLLOW_M - 1e-12):
+                keep[b] = False
+            parent[b] = a
+            if is_sea[b]:
+                is_sea[a] = True
+            if comp_min[b] < comp_min[a]:
+                comp_min[a] = comp_min[b]
+
+    minima = np.asarray(keep, dtype=bool)[raw_labels] & ~outlet
     labels, count = ndimage.label(minima, structure=_EIGHT)
     sea = count + 1
     markers = labels.copy()
     markers[outlet] = sea
-    zones = watershed(surface, markers, connectivity=2)
+    zones = _watershed(surface, markers)
     return {"surface": surface, "labels": labels, "basins": zones, "sea": sea,
             "cell_area_m2": cell_area_m2}
 
@@ -76,8 +187,9 @@ def model_inputs() -> list[Path]:
     """Every file the conditioned terrain is built from, code included."""
     dems = [config.ROOT_DIR / f for f in terrain.source_info()["files"]]
     channel_files = [config.SURVEY_DIR / name for name in channels.FILES]
+    waterways = osm.existing_waterways_path() or config.WATERWAYS_GEOJSON
     return [*dems, config.BUILDINGS_NPZ, config.WATER_BODIES_NPZ, config.WARD_POINTS_JSON,
-            config.WATERWAYS_GEOJSON, *channel_files,
+            waterways, *channel_files,
             Path(__file__), *diskcache.sources(terrain, channels, street_index)]
 
 
@@ -179,6 +291,81 @@ def _grid_layer(path: Path, north: float, west: float, step: float, shape: tuple
     return data["fraction"].astype(np.float64) / 250.0 if same else None
 
 
+def _area_closing(work: np.ndarray, thresholds: tuple[int, ...],
+                  ignore: np.ndarray) -> dict[int, np.ndarray]:
+    """Fill 8-connected depressions smaller than each threshold via local priority flood."""
+    ts = sorted(set(thresholds))
+    max_t = ts[-1]
+    rows_n, cols_n = work.shape
+    cand = (work == ndimage.minimum_filter(work, size=3, mode="nearest")) & ~ignore
+    lbl, n = ndimage.label(cand, structure=_EIGHT)
+    if n == 0:
+        return {t: work.copy() for t in ts}
+
+    lbl_flat = lbl.ravel()
+    nz = np.flatnonzero(lbl_flat)
+    _, first_idx = np.unique(lbl_flat[nz], return_index=True)
+    seeds = nz[first_idx].tolist()
+
+    pad = np.pad(work, 1, mode="constant", constant_values=-np.inf)
+    wp = cols_n + 2
+    offs = (-wp - 1, -wp, -wp + 1, -1, 1, wp - 1, wp, wp + 1)
+    pad_flat = pad.ravel()
+    pad_vis = np.zeros(pad_flat.size, dtype=np.int32)
+    outs = {t: pad_flat.copy() for t in ts}
+    stamp = 0
+
+    for s_idx in seeds:
+        sr, sc = divmod(s_idx, cols_n)
+        p0 = (sr + 1) * wp + (sc + 1)
+        start_val = float(pad_flat[p0])
+        stamp += 1
+        pad_vis[p0] = stamp
+        heap = [(start_val, p0)]
+        popped_vals: list[float] = []
+        popped_pos: list[int] = []
+        cur_max = start_val
+        fill_at: dict[int, float] = {}
+        drains_flat = False
+        while heap and len(popped_pos) < max_t:
+            val, pos = heapq.heappop(heap)
+            if val < cur_max:
+                if cur_max == start_val:
+                    drains_flat = True
+                    break
+                for t in ts:
+                    fill_at.setdefault(t, cur_max)
+                break
+            if val > cur_max:
+                cur_max = val
+            popped_vals.append(val)
+            popped_pos.append(pos)
+            for t in ts:
+                if len(popped_pos) == t and t not in fill_at:
+                    fill_at[t] = cur_max
+            for off in offs:
+                nb = pos + off
+                if pad_vis[nb] != stamp:
+                    pad_vis[nb] = stamp
+                    nv = float(pad_flat[nb])
+                    if np.isfinite(nv):
+                        heapq.heappush(heap, (nv, nb))
+        if drains_flat:
+            continue
+        if not heap:
+            for t in ts:
+                fill_at.setdefault(t, cur_max)
+        for t in ts:
+            fh = fill_at.get(t)
+            if fh is not None and fh > start_val:
+                arr_t = outs[t]
+                for v, pos in zip(popped_vals, popped_pos):
+                    if v < fh and arr_t[pos] < fh:
+                        arr_t[pos] = fh
+
+    return {t: outs[t].reshape(rows_n + 2, cols_n + 2)[1:-1, 1:-1].copy() for t in ts}
+
+
 def _fill_pits(ground: np.ndarray, outlet: np.ndarray, water: np.ndarray | None) -> tuple[np.ndarray, int]:
     """Fill every closed hollow smaller than PIT_MAX_CELLS, and every one deeper than
     DEEP_PIT_M smaller than DEEP_PIT_CELLS, nested ones included; mapped water stays."""
@@ -186,8 +373,9 @@ def _fill_pits(ground: np.ndarray, outlet: np.ndarray, water: np.ndarray | None)
         return ground, 0
     low = np.nanmin(ground[~outlet]) - 1.0
     work = np.where(outlet, low, ground)
-    closed = area_closing(work, area_threshold=PIT_MAX_CELLS, connectivity=2)
-    wider = area_closing(work, area_threshold=DEEP_PIT_CELLS, connectivity=2)
+    filled = _area_closing(work, (PIT_MAX_CELLS, DEEP_PIT_CELLS), outlet)
+    closed = filled[PIT_MAX_CELLS]
+    wider = filled[DEEP_PIT_CELLS]
     closed = np.where(wider - work > DEEP_PIT_M, wider, closed)
     if water is not None:
         closed = np.where(water >= WATER_SHARE, work, closed)
@@ -296,8 +484,8 @@ def survey_correction(raw: np.ndarray, north: float, west: float, step: float,
 def channel_lines() -> list[list[list[float]]]:
     """Every channel to burn in: OpenStreetMap's waterways and the basin model's own."""
     lines: list[list[list[float]]] = []
-    if config.WATERWAYS_GEOJSON.exists():
-        for feature in json.loads(config.WATERWAYS_GEOJSON.read_text(encoding="utf-8"))["features"]:
+    if osm.existing_waterways_path() is not None:
+        for feature in osm.load_waterways()["features"]:
             lines.append(feature["geometry"]["coordinates"])
     lines.extend(channels.lines())
     return lines

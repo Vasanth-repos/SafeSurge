@@ -4,6 +4,7 @@ Neither changes day to day, so each is fetched from Overpass once and kept in ap
 the street index, the router and the terrain conditioning all read those files.
 """
 
+import gzip
 import json
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,12 @@ import httpx
 from app import config
 from app.errors import Unavailable, UpstreamError
 
-OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+OVERPASS_URLS = (
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+)
+OVERPASS_URL = OVERPASS_URLS[0]
 
 # Road classes worth routing and flood-mapping; footpaths and tracks are left out, they
 # would triple the payload without adding streets a vehicle or drain overflow uses.
@@ -43,14 +49,22 @@ out body;
 
 async def _overpass(query: str) -> dict[str, Any]:
     # Overpass rejects requests with no identifying User-Agent (HTTP 406).
-    try:
-        async with httpx.AsyncClient(timeout=150.0, headers={"User-Agent": config.USER_AGENT}) as client:
-            response = await client.post(OVERPASS_URL, data={"data": query})
-    except httpx.RequestError as exc:
-        raise Unavailable("Could not reach the OpenStreetMap Overpass API.") from exc
-    if response.status_code != 200:
-        raise UpstreamError(f"Overpass API returned HTTP {response.status_code}.")
-    return response.json()
+    timeout = 45.0 if config.IS_SERVERLESS else 150.0
+    last_status: int | None = None
+    last_exc: Exception | None = None
+    async with httpx.AsyncClient(timeout=timeout, headers={"User-Agent": config.USER_AGENT}) as client:
+        for url in OVERPASS_URLS:
+            try:
+                response = await client.post(url, data={"data": query})
+            except httpx.RequestError as exc:
+                last_exc = exc
+                continue
+            if response.status_code == 200:
+                return response.json()
+            last_status = response.status_code
+    if last_status is not None:
+        raise UpstreamError(f"Overpass API returned HTTP {last_status}.")
+    raise Unavailable("Could not reach the OpenStreetMap Overpass API.") from last_exc
 
 
 def _lines(data: dict[str, Any], properties) -> dict[str, Any]:
@@ -88,19 +102,82 @@ def _waterway(tags: dict[str, str]) -> dict[str, Any]:
     return {"name": tags.get("name"), "waterway": tags.get("waterway"), "tunnel": tags.get("tunnel")}
 
 
-async def _cached(path: Path, query: str, properties) -> Path:
-    if not path.exists():
-        geojson = _lines(await _overpass(query), properties)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(geojson), encoding="utf-8")
-    return path
+def _existing(primary: Path, gz_path: Path) -> Path | None:
+    if primary.exists():
+        return primary
+    if gz_path.exists():
+        return gz_path
+    tmp = config.CACHE_DIR / primary.name
+    if tmp.exists():
+        return tmp
+    tmp_gz = config.CACHE_DIR / gz_path.name
+    if tmp_gz.exists():
+        return tmp_gz
+    return None
+
+
+def existing_streets_path() -> Path | None:
+    return _existing(config.STREETS_GEOJSON, config.STREETS_GEOJSON_GZ)
+
+
+def existing_waterways_path() -> Path | None:
+    return _existing(config.WATERWAYS_GEOJSON, config.WATERWAYS_GEOJSON_GZ)
+
+
+def read_geojson(path: Path) -> dict[str, Any]:
+    raw = path.read_bytes()
+    if path.suffix == ".gz":
+        raw = gzip.decompress(raw)
+    return json.loads(raw.decode("utf-8"))
+
+
+def load_streets() -> dict[str, Any]:
+    path = existing_streets_path()
+    return read_geojson(path) if path is not None else {"type": "FeatureCollection", "features": []}
+
+
+def load_waterways() -> dict[str, Any]:
+    path = existing_waterways_path()
+    return read_geojson(path) if path is not None else {"type": "FeatureCollection", "features": []}
+
+
+async def _cached(path: Path, gz_path: Path, query: str, properties) -> Path:
+    found = _existing(path, gz_path)
+    if found is not None:
+        return found
+    geojson = _lines(await _overpass(query), properties)
+    payload = json.dumps(geojson, separators=(",", ":")).encode("utf-8")
+    target = config.CACHE_DIR / path.name if config.IS_SERVERLESS else path
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(payload)
+        return target
+    except OSError:
+        fallback = config.CACHE_DIR / path.name
+        fallback.parent.mkdir(parents=True, exist_ok=True)
+        fallback.write_bytes(payload)
+        return fallback
+
+
+async def _gz_bytes(path: Path, gz_path: Path, query: str, properties) -> bytes:
+    found = await _cached(path, gz_path, query, properties)
+    raw = found.read_bytes()
+    return raw if found.suffix == ".gz" else gzip.compress(raw, 5)
 
 
 async def streets_file() -> Path:
     """The road network GeoJSON, fetched on first use."""
-    return await _cached(config.STREETS_GEOJSON, STREETS_QUERY, _road)
+    return await _cached(config.STREETS_GEOJSON, config.STREETS_GEOJSON_GZ, STREETS_QUERY, _road)
 
 
 async def waterways_file() -> Path:
     """The rivers, canals and drains GeoJSON, fetched on first use."""
-    return await _cached(config.WATERWAYS_GEOJSON, WATERWAYS_QUERY, _waterway)
+    return await _cached(config.WATERWAYS_GEOJSON, config.WATERWAYS_GEOJSON_GZ, WATERWAYS_QUERY, _waterway)
+
+
+async def streets_gz_bytes() -> bytes:
+    return await _gz_bytes(config.STREETS_GEOJSON, config.STREETS_GEOJSON_GZ, STREETS_QUERY, _road)
+
+
+async def waterways_gz_bytes() -> bytes:
+    return await _gz_bytes(config.WATERWAYS_GEOJSON, config.WATERWAYS_GEOJSON_GZ, WATERWAYS_QUERY, _waterway)

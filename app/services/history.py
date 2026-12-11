@@ -14,11 +14,11 @@ reports beside the water it predicts, so the two can be read together.
 """
 
 import csv
+import math
 from typing import Any
 
 import numpy as np
 from scipy.spatial import cKDTree
-from skimage.draw import polygon as fill_polygon
 
 from app import config
 from app.services import diskcache, terrain
@@ -76,11 +76,41 @@ def _rings(wkt: str) -> list[np.ndarray]:
     return rings
 
 
+def _fill_polygon(rows: np.ndarray, cols: np.ndarray, shape: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
+    """Scanline rasterizer returning (rr, cc) integer pixel centers inside a polygon."""
+    if len(rows) < 3:
+        return np.empty(0, dtype=np.intp), np.empty(0, dtype=np.intp)
+    h, w = shape
+    r0 = max(0, int(math.floor(float(rows.min()))))
+    r1 = min(h - 1, int(math.ceil(float(rows.max()))))
+    if r0 > r1:
+        return np.empty(0, dtype=np.intp), np.empty(0, dtype=np.intp)
+    r_next = np.roll(rows, -1)
+    c_next = np.roll(cols, -1)
+    rr_out: list[np.ndarray] = []
+    cc_out: list[np.ndarray] = []
+    for y in range(r0, r1 + 1):
+        cross = (rows > y) != (r_next > y)
+        if not cross.any():
+            continue
+        xs = np.sort(cols[cross] + (y - rows[cross]) * (c_next[cross] - cols[cross]) / (r_next[cross] - rows[cross]))
+        for k in range(0, len(xs) - 1, 2):
+            c_start = max(0, int(math.ceil(float(xs[k]))))
+            c_end = min(w - 1, int(math.floor(float(xs[k + 1]))))
+            if c_start <= c_end:
+                cols_seg = np.arange(c_start, c_end + 1, dtype=np.intp)
+                rr_out.append(np.full(cols_seg.size, y, dtype=np.intp))
+                cc_out.append(cols_seg)
+    if not rr_out:
+        return np.empty(0, dtype=np.intp), np.empty(0, dtype=np.intp)
+    return np.concatenate(rr_out), np.concatenate(cc_out)
+
+
 def _paint(grid: np.ndarray, model: dict[str, Any], wkt: str, value: int) -> None:
     for ring in _rings(wkt):
         rows = (model["north"] - ring[:, 1]) / model["lat_step"]
         cols = (ring[:, 0] - model["west"]) / model["lon_step"]
-        rr, cc = fill_polygon(rows, cols, shape=grid.shape)
+        rr, cc = _fill_polygon(rows, cols, shape=grid.shape)
         grid[rr, cc] = value
 
 

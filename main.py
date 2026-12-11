@@ -1,9 +1,10 @@
 """Root entry point for Vercel deployment.
 
 Exports the FastAPI ASGI application with Vercel path normalization, serverless adaptations,
-and transparent error reporting for diagnostics.
+and error logging.
 """
 
+import html
 import os
 import sys
 import traceback
@@ -15,57 +16,41 @@ ROOT_DIR = Path(__file__).resolve().parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-# On Vercel / serverless runtime:
-os.environ["FORECAST_WORKERS"] = "0"
 os.environ.setdefault("RELOAD", "false")
-
-# Redirect disk cache to /tmp
-try:
-    from app import config
-    config.CACHE_DIR = Path("/tmp/cache")
-    config.CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    try:
-        import app.services.diskcache
-        app.services.diskcache.CACHE_DIR = config.CACHE_DIR
-    except Exception:
-        pass
-except Exception:
-    pass
 
 import_error = None
 fastapi_app = None
 
 try:
+    from app import config
     from app.main import app as _base_app
-    fastapi_app = _base_app
-    from fastapi import Request
-    from fastapi.responses import FileResponse, JSONResponse
     from app.pages import home
+    from fastapi import HTTPException, Request
+    from fastapi.responses import FileResponse
+
+    fastapi_app = _base_app
+    _STATIC_ROOT = config.STATIC_DIR.resolve()
+    _MEDIA_TYPES = {
+        ".css": "text/css",
+        ".js": "application/javascript",
+        ".svg": "image/svg+xml",
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".json": "application/json",
+        ".geojson": "application/json",
+        ".ico": "image/x-icon",
+    }
 
     # Explicit direct static fallback to guarantee CSS/JS/images are served with exact MIME types
     @fastapi_app.get("/static/{file_path:path}", include_in_schema=False)
     async def vercel_static_file_fallback(file_path: str):
-        target = config.STATIC_DIR / file_path
-        if target.is_file():
-            media_type = "application/octet-stream"
-            suffix = target.suffix.lower()
-            if suffix == ".css":
-                media_type = "text/css"
-            elif suffix == ".js":
-                media_type = "application/javascript"
-            elif suffix == ".svg":
-                media_type = "image/svg+xml"
-            elif suffix == ".png":
-                media_type = "image/png"
-            elif suffix in (".jpg", ".jpeg"):
-                media_type = "image/jpeg"
-            elif suffix in (".json", ".geojson"):
-                media_type = "application/json"
-            elif suffix == ".ico":
-                media_type = "image/x-icon"
-            return FileResponse(target, media_type=media_type)
-        from fastapi import HTTPException
-        raise HTTPException(status_code=404, detail="Static asset not found")
+        target = (_STATIC_ROOT / file_path).resolve()
+        if not target.is_relative_to(_STATIC_ROOT) or not target.is_file():
+            raise HTTPException(status_code=404, detail="Static asset not found")
+        media_type = _MEDIA_TYPES.get(target.suffix.lower(), "application/octet-stream")
+        return FileResponse(target, media_type=media_type,
+                            headers={"Cache-Control": "public, max-age=3600"})
 
     # Fallback routes for raw Vercel entrypoint paths
     @fastapi_app.api_route("/api/index.py", methods=["GET", "POST", "HEAD"], include_in_schema=False)
@@ -82,13 +67,15 @@ except Exception:
     print(f"[VERCEL_IMPORT_ERROR]\n{import_error}", flush=True)
 
 
-async def send_error_response(send, status_code: int, title: str, body: str):
-    """Helper to send an HTTP response over ASGI without external dependencies."""
-    html = f"""<!DOCTYPE html>
+async def send_error_response(send, status_code: int, title: str, detail: str):
+    """Send a minimal HTTP error response over ASGI without external dependencies."""
+    safe_title = html.escape(title)
+    safe_detail = html.escape(detail)
+    doc = f"""<!DOCTYPE html>
 <html>
 <head>
     <meta charset="utf-8">
-    <title>{title}</title>
+    <title>{safe_title}</title>
     <style>
         body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace; background: #0f172a; color: #f8fafc; padding: 32px; }}
         .card {{ background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 24px; max-width: 900px; margin: 0 auto; }}
@@ -98,12 +85,12 @@ async def send_error_response(send, status_code: int, title: str, body: str):
 </head>
 <body>
     <div class="card">
-        <h1>{title}</h1>
-        <pre>{body}</pre>
+        <h1>{safe_title}</h1>
+        <pre>{safe_detail}</pre>
     </div>
 </body>
 </html>"""
-    content = html.encode("utf-8")
+    content = doc.encode("utf-8")
     await send({
         "type": "http.response.start",
         "status": status_code,
@@ -123,7 +110,8 @@ async def app(scope, receive, send):
     """Vercel top-level ASGI entry point."""
     if import_error is not None:
         if scope["type"] == "http":
-            await send_error_response(send, 500, "Vercel Startup / Import Error", import_error)
+            msg = "Application failed to initialize. Check deployment logs." if os.getenv("VERCEL_ENV") == "production" else import_error
+            await send_error_response(send, 500, "Vercel Startup / Import Error", msg)
         return
 
     if scope["type"] == "http":
@@ -154,6 +142,7 @@ async def app(scope, receive, send):
 
         if not scope.get("path"):
             scope["path"] = "/"
+        scope["raw_path"] = urllib.parse.quote(scope["path"], safe="/:@-._~!$&'()*+,;=").encode("ascii")
 
     try:
         await fastapi_app(scope, receive, send)
@@ -161,6 +150,7 @@ async def app(scope, receive, send):
         tb = traceback.format_exc()
         print(f"[VERCEL_RUNTIME_ERROR]\n{tb}", flush=True)
         if scope["type"] == "http":
-            await send_error_response(send, 500, "Vercel Runtime Request Error", tb)
+            msg = "An internal server error occurred. Check deployment logs." if os.getenv("VERCEL_ENV") == "production" else tb
+            await send_error_response(send, 500, "Vercel Runtime Request Error", msg)
         else:
             raise

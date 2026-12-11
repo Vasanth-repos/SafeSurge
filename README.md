@@ -73,3 +73,10 @@ pip install -r requirements-dev.txt
 pytest              # fast checks: formulas, synthetic terrain, the web layer
 pytest -m city      # against the real Chennai data (needs app/data; slow on a cold cache)
 ```
+
+## Deploy on Vercel
+
+The repository includes `vercel.json`, `.vercelignore`, `main.py`, `api/index.py`, and prebuilt compressed runtime datasets in `app/data/` (`dem/COP30.tif`, `chennai_streets.geojson.gz`, `chennai_waterways.geojson.gz`, and `prebuilt/*.pkl.gz`).
+
+- Import the repository in Vercel and optionally set `OPENWEATHER_API_KEY` in Project Settings → Environment Variables (live weather tiles and `/data-collection/weather` use it; rainfall nowcasts and flood forecasts run without it).
+- `VERCEL=1` automatically routes runtime caches to `/tmp/safesurge_cache`, disables multiprocessing (`FORECAST_WORKERS=0`), skips infinite background precomputation, and serves pre-compressed GeoJSON/JSON responses within Vercel's 4.5 MB payload limit.

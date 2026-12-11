@@ -1,2 +1,4 @@
 -r requirements.txt
 pytest==9.1.1
+# Local LAN HTTPS dev certificate generation (scripts/make_cert.py)
+cryptography==50.0.1
