@@ -1,14 +1,21 @@
+.env
+certs/
 __pycache__/
 *.pyc
-.pytest_cache/
-.coverage
-*.log
-.env
-*.docx
-!AURA_FLOOD_ML_Training_and_Validation_Report.docx
-!docs/AURA_FLOOD_ML_Training_and_Validation_Report.docx
-!outputs/reports/AURA_FLOOD_ML_Training_and_Validation_Report.docx
-!*Comprehensive_Validation_Report.docx
-!docs/*Comprehensive_Validation_Report.docx
-!outputs/reports/*Comprehensive_Validation_Report.docx
+.vscode/
+app/data/*
+# The ward index extracted from the base maps is small and the app reads it.
+!app/data/ward_sheets.json
+# Read from the ward sheets by digitise_wards.py (hours of OCR to rebuild), and the
+# OSM building and water-body grids from fetch_buildings.py: all read by the model.
+!app/data/ward_points.json
+!app/data/building_fraction.npz
+!app/data/water_bodies.npz
+# The model's checked accuracy against the flood record (scripts/validate_history.py).
+!app/data/validation.json
 
+# OCR cache from digitise_wards.py
+.ward_ocr/
+.osm_buildings/
+
+.pytest_cache/

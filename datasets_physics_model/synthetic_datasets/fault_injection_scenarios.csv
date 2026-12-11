@@ -1,6 +1,0 @@
-fault_id,target_type,target_id,fault_type,start_time_min,end_time_min,severity,injected_effect,ground_truth_status,expected_system_response
-FLT01,sensor,S001,spike_anomaly,75,85,critical,distance_cm dropped by 45cm -> false 45cm water depth surge,NORMAL_WATER_LEVEL_MISREPORTED,Rate-of-rise filter rejects spike; flags S001 as DEGRADED; preserves prior flood estimate
-FLT02,sensor,S005,signal_dropout,100,125,high,"telemetry completely lost -> null reading, status OFFLINE",ACTUALLY_FLOODING_18CM,Sensor health engine marks S005 OFFLINE; falls back to spatial interpolation from S003 and physics model
-FLT03,drainage_edge,E04,debris_blockage,60,180,critical,culvert capacity degraded by 85% (condition_factor drops 1.0 -> 0.15),BLOCKAGE_ACTIVE,Physics engine detects surcharge at N04; flags localized ponding on C0304; dynamic routing diverts traffic
-FLT04,rainfall_feed,RADAR_PRIMARY,radar_blackout,45,70,high,rainfall_rate_mm_hr set to 0 across all cells during peak build-up,STORM_ACTIVE_22MM_HR,Ground sensor discrepancy engine catches water rise with zero reported rain; switches to rain-gauge fallback
-FLT05,sensor,S003,calibration_drift,30,180,medium,+0.15 cm/min gradual drift (uncalibrated sensor creep),DRIFTING,Kalman-filter innovation test flags persistent positive bias; schedules maintenance alert

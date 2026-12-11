@@ -1,92 +1,32 @@
-"""
-Layer 19 — Backend REST API Integration Tests:
-Verifies FastAPI routing endpoints, health check, simulation replays, sensor ingestion, and routing requests.
+"""The web layer: pages render, and service errors come back as JSON with their status.
+
+The client is not entered as a context manager, so the start-up warm-up (minutes of
+model building on a cold cache) does not run.
 """
 
 from fastapi.testclient import TestClient
 
-from backend.app import app
+from app.main import app
 
 client = TestClient(app)
 
 
-def test_health_check_endpoint():
-    """Verifies GET /health returns status: ok."""
-    response = client.get("/health")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+def test_pages_render() -> None:
+    for path in ("/", "/resources"):
+        response = client.get(path)
+        assert response.status_code == 200 and "text/html" in response.headers["content-type"]
 
 
-def test_simulation_replay_lifecycle_and_endpoints():
-    """
-    Verifies the complete REST API lifecycle:
-    1. POST /api/rainfall/replay -> simulation_id
-    2. GET /api/simulation/{id} -> status & snapshot count
-    3. GET /api/flood/grid -> grid cells & anomalies
-    4. GET /api/roads/risk -> road risks
-    5. POST /api/routes/safe -> safe route result
-    """
-    # 1. Trigger replay
-    rep_res = client.post("/api/rainfall/replay", json={"scenario": "storm_demo.json"})
-    assert rep_res.status_code == 200
-    rep_data = rep_res.json()
-    assert "simulation_id" in rep_data
-    sim_id = rep_data["simulation_id"]
-    assert rep_data["status"] == "COMPLETED"
-
-    # 2. Simulation Status
-    stat_res = client.get(f"/api/simulation/{sim_id}")
-    assert stat_res.status_code == 200
-    stat_data = stat_res.json()
-    assert stat_data["simulation_id"] == sim_id
-    assert stat_data["snapshots_count"] > 0
-
-    # 3. Flood Grid
-    grid_res = client.get(f"/api/flood/grid?simulation_id={sim_id}&timestamp_seconds=600")
-    assert grid_res.status_code == 200
-    grid_data = grid_res.json()
-    assert "flood_grid" in grid_data
-    assert "anomalies" in grid_data
-
-    # 4. Road Risk
-    road_res = client.get(f"/api/roads/risk?simulation_id={sim_id}&timestamp_seconds=600")
-    assert road_res.status_code == 200
-    road_data = road_res.json()
-    assert "roads" in road_data
-    assert len(road_data["roads"]) > 0
-
-    # 5. Route calculation
-    route_res = client.post(
-        "/api/routes/safe",
-        json={
-            "simulation_id": sim_id,
-            "origin": "A",
-            "destination": "D",
-            "lead_time_minutes": 0,
-            "mode": "vehicle",
-        },
-    )
-    assert route_res.status_code == 200
-    route_data = route_res.json()
-    assert "route_available" in route_data
-    assert "road_path" in route_data
+def test_service_errors_become_json() -> None:
+    response = client.get("/data-collection/tiles/nope/1/1/1.png")
+    assert response.status_code == 404 and response.json() == {"detail": "Unknown layer."}
+    # Neither a district nor a coordinate pair.
+    response = client.get("/data-collection/weather", params={"lat": 13.0})
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Provide either 'district' or both 'lat' and 'lon'."
+    assert client.get("/resources/ward-map/99999").status_code == 404
 
 
-def test_sensor_ingestion_endpoint():
-    """Verifies POST /api/sensors/reading."""
-    res = client.post(
-        "/api/sensors/reading",
-        json={
-            "sensor_id": "S001",
-            "timestamp_seconds": 60,
-            "distance_cm": 73.0,
-            "float_state": "WATER_PRESENT",
-            "boot_id": "boot-001",
-            "sequence": 1,
-        },
-    )
-    assert res.status_code == 200
-    data = res.json()
-    assert data["sensor_id"] == "S001"
-    assert data["accepted"] is True
-    assert data["measurement_status"] == "ACCEPTED"
+def test_request_validation() -> None:
+    assert client.get("/data-collection/route", params={"from_lat": 13.0}).status_code == 422
+    assert client.get("/data-collection/drain-hydraulics").status_code == 422

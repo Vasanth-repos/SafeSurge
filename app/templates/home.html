@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+
+{% block title %}Chennai Flood Nowcast · SIH26085{% endblock %}
+{% block body_class %}map-page{% endblock %}
+{% block shell %}shell{% endblock %}
+{% block brand %}Flood Nowcast{% endblock %}
+
+{% block head %}
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+          integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+{% endblock %}
+
+{% block defs %}
+<!-- One set of icon gradients for every weather icon on the page; their stops read the
+     palette variables, so the icons change with the theme. -->
+<svg class="wx-defs" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+        <linearGradient id="wxSun" gradientUnits="userSpaceOnUse" x1="32" y1="14" x2="32" y2="46">
+            <stop offset="0" style="stop-color: var(--sun-1)"/>
+            <stop offset="1" style="stop-color: var(--sun-2)"/>
+        </linearGradient>
+        <linearGradient id="wxCloud" gradientUnits="userSpaceOnUse" x1="32" y1="14" x2="32" y2="48">
+            <stop offset="0" style="stop-color: var(--cloud-1)"/>
+            <stop offset="1" style="stop-color: var(--cloud-2)"/>
+        </linearGradient>
+    </defs>
+</svg>
+{% endblock %}
+
+{% block controls %}
+        <!-- What the whole screen is showing, and the three numbers that matter. -->
+        <div class="status" aria-live="polite">
+            <span id="mode-pill" class="mode-pill wait">Starting…</span>
+            <div class="kpis" id="kpis">
+                <span class="kpi wet" title="Named streets under water"><b id="kpi-wet">–</b><small>streets wet</small></span>
+                <span class="kpi blocked" title="Streets too deep to drive (over 30 cm)"><b id="kpi-blocked">–</b><small>impassable</small></span>
+                <span class="kpi manholes" title="Manholes overflowing"><b id="kpi-manholes">–</b><small>manholes</small></span>
+            </div>
+        </div>
+        <div class="top-actions">
+            <form class="top-search" id="top-search" role="search">
+                <input id="top-search-input" type="search" placeholder="Search a street or area"
+                       aria-label="Search a street or area" autocomplete="off">
+            </form>
+            <button class="guide-open" id="guide-open" type="button" title="How to use this screen">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6M12 17h.01"/></svg>
+                <span>Guide</span>
+            </button>
+        </div>
+{% endblock %}
+
+{% block content %}
+    <h1 class="sr-only">Chennai street-level flood nowcast, 0 to 3 hours ahead</h1>
+
+    <main class="stage">
+        <aside class="sheet" id="sheet" data-state="peek" aria-label="Forecast panels">
+            <button class="sheet-handle" id="sheet-handle" type="button"
+                    aria-label="Resize panel"><span></span></button>
+
+            <nav class="tabs" id="tabs" role="tablist" aria-label="Panels">
+                <button role="tab" data-tab="route" aria-selected="true">
+                    <span class="tab-icon" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H17a3.5 3.5 0 0 0 0-7H7a3.5 3.5 0 0 1 0-7h8.5"/></svg></span><span>Route</span></button>
+                <button role="tab" data-tab="alerts" aria-selected="false">
+                    <span class="tab-icon" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg></span><span>Alerts</span></button>
+                <button role="tab" data-tab="streets" aria-selected="false">
+                    <span class="tab-icon" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span><span>Streets</span></button>
+                <button role="tab" data-tab="whatif" aria-selected="false">
+                    <span class="tab-icon" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 16.6A5 5 0 0 0 18 7h-1.3A8 8 0 1 0 4 15.3"/><path d="M8 19v2M12 17v2M16 19v2"/></svg></span><span>What-if</span></button>
+                <button role="tab" data-tab="more" aria-selected="false">
+                    <span class="tab-icon" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span><span>More</span></button>
+            </nav>
+
+            <div class="panels" id="panels">
+                <!-- A street tapped on the map opens here, over whichever tab is showing. -->
+                <section class="detail" id="detail" hidden aria-live="polite">
+                    <div class="detail-bar">
+                        <button type="button" class="back" id="detail-close">← Back</button>
+                    </div>
+                    <div id="detail-body"></div>
+                </section>
+
+                <section class="panel" data-panel="alerts" role="tabpanel" hidden>
+                    <div id="alerts" class="alerts">
+                        <div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>
+                    </div>
+                </section>
+
+                <section class="panel" data-panel="streets" role="tabpanel" hidden>
+                    <section id="street-depths" aria-label="Street-level depth table" hidden></section>
+                </section>
+
+                <section class="panel" data-panel="route" role="tabpanel">
+                    <aside id="route-panel" aria-label="Flood-safe route"></aside>
+                </section>
+
+                <section class="panel" data-panel="whatif" role="tabpanel" hidden>
+                    <aside id="ponding-panel" aria-label="What-if storm"></aside>
+                </section>
+
+                <section class="panel" data-panel="more" role="tabpanel" hidden>
+                    <details class="group" open>
+                        <summary>Weather &amp; rainfall</summary>
+                        <div class="place-tools">
+                            <button id="use-location" class="chip" type="button">
+                                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg> Use my location
+                            </button>
+                            <form id="district-form">
+                                <input id="district" name="district" aria-label="District or city"
+                                       placeholder="Weather for a district"
+                                       required minlength="2" maxlength="80" autocomplete="address-level2">
+                                <button type="submit">Go</button>
+                            </form>
+                        </div>
+                        <p id="location-status" aria-live="polite"></p>
+                        <div id="weather" aria-live="polite"></div>
+                        <div id="forecast" aria-live="polite"></div>
+                        <div id="rain-movement"></div>
+                    </details>
+                    <details class="group">
+                        <summary>Storm water drains</summary>
+                        <label class="switch">
+                            <input type="checkbox" id="drain-switch">
+                            <span>Show the drain network on the map</span>
+                        </label>
+                        <aside id="drain-panel" aria-label="Storm water drain filters"></aside>
+                    </details>
+                    <details class="group">
+                        <summary>About the model</summary>
+                        <div id="model-details" class="model-details"></div>
+                        <p class="about-links"><a href="/resources">Data sources &amp; ward maps →</a></p>
+                    </details>
+                    <section id="rain-data" hidden></section>
+                </section>
+            </div>
+        </aside>
+
+        <div class="map-wrap">
+            <div id="map"></div>
+
+            <!-- Directions first, as in a maps app: from, to, when, Go. -->
+            <form class="dir-bar" id="dir-bar" role="search" aria-label="Flood-safe directions" autocomplete="off">
+                <div class="dir-fields">
+                    <label class="dir-field dir-extra">
+                        <span class="dir-dot from" aria-hidden="true"></span>
+                        <input id="dir-from" type="search" placeholder="Start: your location, or a place"
+                               aria-label="Start">
+                    </label>
+                    <button class="dir-swap dir-extra" id="dir-swap" type="button" title="Swap start and destination"
+                            aria-label="Swap start and destination">
+                        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M7 4 3 8M7 4l4 4M17 20V4M17 20l-4-4M17 20l4-4"/></svg>
+                    </button>
+                    <label class="dir-field">
+                        <span class="dir-dot to" aria-hidden="true"></span>
+                        <input id="dir-to" type="search" placeholder="Where to? e.g. Guindy" aria-label="Destination">
+                    </label>
+                </div>
+                <select id="dir-leave" class="dir-leave dir-extra" aria-label="When you leave"></select>
+                <button class="dir-go" type="submit">
+                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                    <span>Safe route</span>
+                </button>
+            </form>
+
+            <!-- The main control: where the forecast is in time. -->
+            <div class="timebar" id="timebar">
+                <button class="play" id="tb-play" type="button" aria-label="Play the forecast">▶</button>
+                <div class="tb-main">
+                    <div class="tb-top">
+                        <span class="tb-clock" id="tb-clock">Now</span>
+                        <span class="tb-rain" id="tb-rain"></span>
+                    </div>
+                    <div class="tb-bars" id="tb-bars" aria-hidden="true"></div>
+                    <input id="tb-slider" type="range" min="0" max="35" value="0" step="1"
+                           aria-label="Minutes ahead, in 5 minute steps">
+                    <div class="tb-scale" aria-hidden="true"><span>Now</span><span>+1 h</span><span>+2 h</span><span>+3 h</span></div>
+                </div>
+                <div class="tb-legend" aria-label="Water depth">
+                    <span><i style="background:#f9a825"></i>&lt;5</span>
+                    <span><i style="background:#ef6c00"></i>5–15</span>
+                    <span><i style="background:#c62828"></i>15–30</span>
+                    <span><i class="deep" style="background:#7b1fa2"></i>30+ cm</span>
+                </div>
+            </div>
+
+            <!-- While the storm runs: what is happening, not a frozen screen. -->
+            <div class="loading" id="loading" hidden role="status">
+                <div class="loading-card">
+                    <div class="spinner" aria-hidden="true"></div>
+                    <div>
+                        <b id="loading-title">Running the flood forecast</b>
+                        <ol class="loading-steps" id="loading-steps">
+                            <li>Rainfall, next 3 hours</li>
+                            <li>Terrain and buildings</li>
+                            <li>19,500 drains and manholes</li>
+                            <li>Street by street depths</li>
+                        </ol>
+                        <small id="loading-time"></small>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+{% endblock %}
+
+{% block scripts %}
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+            integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <!-- Order matters: location.js creates the map that layers.js and weather.js use;
+         shell.js lays the screen out and the panels after it fill it in. -->
+    <script src="{{ url_for('static', path='js/location.js') }}?v={{ asset_v }}"></script>
+    <script src="{{ url_for('static', path='js/shell.js') }}?v={{ asset_v }}"></script>
+    <script src="{{ url_for('static', path='js/layers.js') }}?v={{ asset_v }}"></script>
+    <script src="{{ url_for('static', path='js/weather.js') }}?v={{ asset_v }}"></script>
+    <script src="{{ url_for('static', path='js/drains.js') }}?v={{ asset_v }}"></script>
+    <script src="{{ url_for('static', path='js/flood.js') }}?v={{ asset_v }}"></script>
+    <script src="{{ url_for('static', path='js/ponding.js') }}?v={{ asset_v }}"></script>
+    <script src="{{ url_for('static', path='js/route.js') }}?v={{ asset_v }}"></script>
+    <script src="{{ url_for('static', path='js/directions.js') }}?v={{ asset_v }}"></script>
+    <script src="{{ url_for('static', path='js/guide.js') }}?v={{ asset_v }}"></script>
+{% endblock %}
