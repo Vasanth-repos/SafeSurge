@@ -80,3 +80,4 @@ The repository includes `vercel.json`, `.vercelignore`, `main.py`, `api/index.py
 
 - Import the repository in Vercel and optionally set `OPENWEATHER_API_KEY` in Project Settings → Environment Variables (live weather tiles and `/data-collection/weather` use it; rainfall nowcasts and flood forecasts run without it).
 - `VERCEL=1` automatically routes runtime caches to `/tmp/safesurge_cache`, disables multiprocessing (`FORECAST_WORKERS=0`), skips infinite background precomputation, and serves pre-compressed GeoJSON/JSON responses within Vercel's 4.5 MB payload limit.
+- `Ward/` base-map PDFs (`214 MB`) are excluded by `.vercelignore` to stay below Vercel's 250 MB bundle limit, so `/resources/ward-map/{number}` returns `404` in serverless deployments.
