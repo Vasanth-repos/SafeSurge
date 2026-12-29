@@ -1,4 +1,4 @@
-# Chennai street flood nowcast (SIH 26085)
+# Chennai street flood nowcast
 
 A web dashboard that forecasts, street by street, where Chennai floods over the next
 three hours. Rainfall runs off the terrain into the storm water drains; the drains
